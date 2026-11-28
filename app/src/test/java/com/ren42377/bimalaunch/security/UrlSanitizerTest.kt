@@ -18,9 +18,11 @@ class UrlSanitizerTest {
     fun validatesWebUrlsProperly() {
         assertTrue(UrlSanitizer.isValidWebUrl("cbt-sekolah.sch.id"))
         assertTrue(UrlSanitizer.isValidWebUrl("https://ujian.sekolah.sch.id/login"))
+        assertTrue(UrlSanitizer.isValidWebUrl("localhost:8080/cbt"))
         assertFalse(UrlSanitizer.isValidWebUrl(""))
         assertFalse(UrlSanitizer.isValidWebUrl("not a url"))
         assertFalse(UrlSanitizer.isValidWebUrl("ftp://example.com"))
+        assertFalse(UrlSanitizer.isValidWebUrl("javascript:alert(1)"))
     }
 
     @Test

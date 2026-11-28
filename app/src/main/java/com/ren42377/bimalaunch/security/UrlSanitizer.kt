@@ -8,22 +8,25 @@ import java.net.URLEncoder
  */
 object UrlSanitizer {
 
+    private val EXPLICIT_SCHEME_WITH_SLASHES = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://.*")
+    private val NON_HTTP_COLON_SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:(?!//|\\d+([/?#]|$)).*")
+
     /**
      * Normalizes a raw user-entered URL by trimming whitespace and prepending https://
-     * when no http or https scheme is explicitly supplied.
+     * when no explicit scheme is supplied. Non-HTTP schemes such as ftp:// are preserved
+     * so [isValidWebUrl] rejects them properly.
      */
     fun normalizeBaseUrl(rawUrl: String): String {
         val trimmed = rawUrl.trim()
         if (trimmed.isEmpty()) {
             return ""
         }
-        return if (trimmed.startsWith("http://", ignoreCase = true) ||
-            trimmed.startsWith("https://", ignoreCase = true)
+        if (EXPLICIT_SCHEME_WITH_SLASHES.matches(trimmed) ||
+            NON_HTTP_COLON_SCHEME.matches(trimmed)
         ) {
-            trimmed
-        } else {
-            "https://$trimmed"
+            return trimmed
         }
+        return "https://$trimmed"
     }
 
     /**
