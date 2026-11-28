@@ -1,6 +1,13 @@
 package com.ren42377.bimalaunch.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -115,14 +122,31 @@ fun BrandHeader(
                         .clickable { onToggleTheme?.invoke() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        painter = painterResource(
-                            id = if (isDarkTheme) R.drawable.ic_akar_moon else R.drawable.ic_akar_sun
-                        ),
-                        contentDescription = if (isDarkTheme) "Dark Mode" else "Light Mode",
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    AnimatedContent(
+                        targetState = isDarkTheme,
+                        transitionSpec = {
+                            (fadeIn(tween(220, easing = BimaMotion.EaseOutSnappy)) +
+                                scaleIn(
+                                    initialScale = 0.65f,
+                                    animationSpec = tween(260, easing = BimaMotion.EaseOutSnappy)
+                                )) togetherWith
+                                (fadeOut(tween(140, easing = BimaMotion.EaseOutSnappy)) +
+                                    scaleOut(
+                                        targetScale = 0.65f,
+                                        animationSpec = tween(140, easing = BimaMotion.EaseOutSnappy)
+                                    ))
+                        },
+                        label = "themeIconTransition"
+                    ) { dark ->
+                        Icon(
+                            painter = painterResource(
+                                id = if (dark) R.drawable.ic_akar_moon else R.drawable.ic_akar_sun
+                            ),
+                            contentDescription = if (dark) "Dark Mode" else "Light Mode",
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }

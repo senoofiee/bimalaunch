@@ -1,50 +1,81 @@
 package com.ren42377.bimalaunch.ui.theme
 
 import android.app.Activity
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-private val LightMaterialScheme = lightColorScheme(
-    primary = LightBimaColors.primary,
-    onPrimary = LightBimaColors.onPrimary,
-    background = LightBimaColors.background,
-    onBackground = LightBimaColors.textPrimary,
-    surface = LightBimaColors.surfaceElevated,
-    onSurface = LightBimaColors.textPrimary,
-    surfaceVariant = LightBimaColors.surfaceCard,
-    onSurfaceVariant = LightBimaColors.textSecondary,
-    outline = LightBimaColors.borderPrimary,
-    outlineVariant = LightBimaColors.borderSubtle,
-    error = LightBimaColors.error
-)
-
-private val DarkMaterialScheme = darkColorScheme(
-    primary = DarkBimaColors.primary,
-    onPrimary = DarkBimaColors.onPrimary,
-    background = DarkBimaColors.background,
-    onBackground = DarkBimaColors.textPrimary,
-    surface = DarkBimaColors.surfaceElevated,
-    onSurface = DarkBimaColors.textPrimary,
-    surfaceVariant = DarkBimaColors.surfaceCard,
-    onSurfaceVariant = DarkBimaColors.textSecondary,
-    outline = DarkBimaColors.borderPrimary,
-    outlineVariant = DarkBimaColors.borderSubtle,
-    error = DarkBimaColors.error
-)
+@Composable
+private fun animateThemeColor(target: Color, label: String): Color {
+    val animated by animateColorAsState(
+        targetValue = target,
+        animationSpec = tween(durationMillis = 360, easing = BimaMotion.EaseOutSnappy),
+        label = label
+    )
+    return animated
+}
 
 @Composable
 fun BimaLaunchTheme(
     darkTheme: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val bimaColors = if (darkTheme) DarkBimaColors else LightBimaColors
-    val materialScheme = if (darkTheme) DarkMaterialScheme else LightMaterialScheme
+    val targetColors = if (darkTheme) DarkBimaColors else LightBimaColors
+
+    val animatedColors = BimaColors(
+        background = animateThemeColor(targetColors.background, "bg"),
+        backgroundBlob = animateThemeColor(targetColors.backgroundBlob, "bgBlob"),
+        primary = animateThemeColor(targetColors.primary, "primary"),
+        onPrimary = animateThemeColor(targetColors.onPrimary, "onPrimary"),
+        surfaceCard = animateThemeColor(targetColors.surfaceCard, "surfaceCard"),
+        surfaceElevated = animateThemeColor(targetColors.surfaceElevated, "surfaceElevated"),
+        surfaceDisabled = animateThemeColor(targetColors.surfaceDisabled, "surfaceDisabled"),
+        textPrimary = animateThemeColor(targetColors.textPrimary, "textPrimary"),
+        textSecondary = animateThemeColor(targetColors.textSecondary, "textSecondary"),
+        textDisabled = animateThemeColor(targetColors.textDisabled, "textDisabled"),
+        borderPrimary = animateThemeColor(targetColors.borderPrimary, "borderPrimary"),
+        borderSubtle = animateThemeColor(targetColors.borderSubtle, "borderSubtle"),
+        error = animateThemeColor(targetColors.error, "error")
+    )
+
+    val materialScheme = if (darkTheme) {
+        darkColorScheme(
+            primary = animatedColors.primary,
+            onPrimary = animatedColors.onPrimary,
+            background = animatedColors.background,
+            onBackground = animatedColors.textPrimary,
+            surface = animatedColors.surfaceElevated,
+            onSurface = animatedColors.textPrimary,
+            surfaceVariant = animatedColors.surfaceCard,
+            onSurfaceVariant = animatedColors.textSecondary,
+            outline = animatedColors.borderPrimary,
+            outlineVariant = animatedColors.borderSubtle,
+            error = animatedColors.error
+        )
+    } else {
+        lightColorScheme(
+            primary = animatedColors.primary,
+            onPrimary = animatedColors.onPrimary,
+            background = animatedColors.background,
+            onBackground = animatedColors.textPrimary,
+            surface = animatedColors.surfaceElevated,
+            onSurface = animatedColors.textPrimary,
+            surfaceVariant = animatedColors.surfaceCard,
+            onSurfaceVariant = animatedColors.textSecondary,
+            outline = animatedColors.borderPrimary,
+            outlineVariant = animatedColors.borderSubtle,
+            error = animatedColors.error
+        )
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -56,7 +87,7 @@ fun BimaLaunchTheme(
         }
     }
 
-    CompositionLocalProvider(LocalBimaColors provides bimaColors) {
+    CompositionLocalProvider(LocalBimaColors provides animatedColors) {
         MaterialTheme(
             colorScheme = materialScheme,
             typography = BimaTypography,

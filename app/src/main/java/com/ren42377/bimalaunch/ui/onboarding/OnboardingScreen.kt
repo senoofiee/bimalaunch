@@ -3,7 +3,7 @@ package com.ren42377.bimalaunch.ui.onboarding
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -42,7 +42,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -350,77 +349,34 @@ private fun AnimatedBellIcon() {
 }
 
 /**
- * Animates the download arrow moving downward into the tray, fading out, and re-entering from above.
+ * Gently scales the download icon larger and smaller in a smooth breathing pulse.
  */
 @Composable
 private fun AnimatedDownloadIcon() {
     val colors = BimaTheme.colors
-    val density = LocalDensity.current
-    val infiniteTransition = rememberInfiniteTransition(label = "downloadLoop")
+    val infiniteTransition = rememberInfiniteTransition(label = "downloadPulse")
 
-    val cycle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
+    val scale by infiniteTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.15f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
+            animation = tween(durationMillis = 950, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
         ),
-        label = "downloadCycle"
+        label = "downloadScale"
     )
 
-    // 0.00..0.45: arrow moves down from 0dp to +7dp and fades out
-    // 0.45..0.55: invisible reset above (-7dp)
-    // 0.55..0.85: arrow enters from -7dp to 0dp and fades in
-    // 0.85..1.00: rests cleanly at center
-    val arrowOffsetPx: Float
-    val arrowAlpha: Float
-    val travelPx = with(density) { 6.5.dp.toPx() }
-
-    when {
-        cycle < 0.45f -> {
-            val t = BimaMotion.EaseOutSnappy.transform(cycle / 0.45f)
-            arrowOffsetPx = travelPx * t
-            arrowAlpha = 1f - t
-        }
-        cycle < 0.55f -> {
-            arrowOffsetPx = -travelPx
-            arrowAlpha = 0f
-        }
-        cycle < 0.85f -> {
-            val t = BimaMotion.EaseOutSnappy.transform((cycle - 0.55f) / 0.30f)
-            arrowOffsetPx = -travelPx * (1f - t)
-            arrowAlpha = t
-        }
-        else -> {
-            arrowOffsetPx = 0f
-            arrowAlpha = 1f
-        }
-    }
-
-    Box(
+    Icon(
+        painter = painterResource(id = R.drawable.ic_akar_download),
+        contentDescription = null,
+        tint = colors.textPrimary,
         modifier = Modifier
             .size(36.dp)
-            .clipToBounds(),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            painter = painterResource(id = R.drawable.ic_akar_download_tray),
-            contentDescription = null,
-            tint = colors.textPrimary,
-            modifier = Modifier.fillMaxSize()
-        )
-        Icon(
-            painter = painterResource(id = R.drawable.ic_akar_download_arrow),
-            contentDescription = null,
-            tint = colors.textPrimary,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationY = arrowOffsetPx
-                    alpha = arrowAlpha
-                }
-        )
-    }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+    )
 }
 
 /**

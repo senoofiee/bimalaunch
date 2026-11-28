@@ -101,7 +101,9 @@ fun HomeScreen(
 
     var isDropdownOpen by remember { mutableStateOf(false) }
     var isMorphMounted by remember { mutableStateOf(false) }
+    var dismissByFadeOnly by remember { mutableStateOf(false) }
     val morphProgress = remember { Animatable(0f) }
+    val overlayFade = remember { Animatable(1f) }
 
     var showPortalDialog by remember { mutableStateOf(false) }
     var editingPortal by remember { mutableStateOf<SchoolPortal?>(null) }
@@ -143,6 +145,8 @@ fun HomeScreen(
 
     LaunchedEffect(isDropdownOpen) {
         if (isDropdownOpen) {
+            dismissByFadeOnly = false
+            overlayFade.snapTo(1f)
             isMorphMounted = true
             morphProgress.animateTo(
                 targetValue = 1f,
@@ -152,14 +156,28 @@ fun HomeScreen(
                 )
             )
         } else if (isMorphMounted) {
-            morphProgress.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(
-                    durationMillis = 200,
-                    easing = BimaMotion.EaseOutSnappy
+            if (dismissByFadeOnly) {
+                overlayFade.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = 160,
+                        easing = BimaMotion.EaseOutSnappy
+                    )
                 )
-            )
-            isMorphMounted = false
+                isMorphMounted = false
+                dismissByFadeOnly = false
+                morphProgress.snapTo(0f)
+                overlayFade.snapTo(1f)
+            } else {
+                morphProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = 200,
+                        easing = BimaMotion.EaseOutSnappy
+                    )
+                )
+                isMorphMounted = false
+            }
         }
     }
 
@@ -258,7 +276,7 @@ fun HomeScreen(
                             selectorSize = coordinates.size
                         }
                         .graphicsLayer {
-                            alpha = if (isMorphMounted) 0f else 1f
+                            alpha = if (isMorphMounted) 1f - overlayFade.value else 1f
                         }
                 ) {
                     OutlinedButton(
@@ -354,30 +372,29 @@ fun HomeScreen(
                 lerpFloat(startWidthPx, targetWidthPx, progress).toDp()
             }
             val cornerRadius = lerp(25.dp, BimaMotion.RadiusLg, progress)
-            val containerColor = Color(
-                red = lerpFloat(colors.background.red, colors.surfaceElevated.red, progress),
-                green = lerpFloat(colors.background.green, colors.surfaceElevated.green, progress),
-                blue = lerpFloat(colors.background.blue, colors.surfaceElevated.blue, progress),
-                alpha = 1f
-            )
+            // Fades smoothly from transparent (matching the outlined button) to elevated surface.
+            val containerColor = colors.surfaceElevated.copy(alpha = progress)
+            val elevationDp = if (progress > 0.35f) {
+                (((progress - 0.35f) / 0.65f) * 8f).dp
+            } else {
+                0.dp
+            }
 
+            val overlayAlpha = overlayFade.value
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.10f * progress))
+                    .background(Color.Black.copy(alpha = 0.10f * progress * overlayAlpha))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) {
+                        dismissByFadeOnly = false
                         isDropdownOpen = false
                     }
             )
 
-            Surface(
-                shape = RoundedCornerShape(cornerRadius),
-                color = containerColor,
-                border = BorderStroke(1.dp, colors.borderPrimary),
-                shadowElevation = (10f * progress).dp,
+            Box(
                 modifier = Modifier
                     .offset {
                         IntOffset(
@@ -386,17 +403,31 @@ fun HomeScreen(
                         )
                     }
                     .width(currentWidthDp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {}
+                    .graphicsLayer {
+                        alpha = overlayAlpha
+                    }
             ) {
+                Surface(
+                    shape = RoundedCornerShape(cornerRadius),
+                    color = containerColor,
+                    border = BorderStroke(1.dp, colors.borderPrimary),
+                    shadowElevation = elevationDp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {}
+                ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
-                            .clickable { isDropdownOpen = false }
+                            .clickable {
+                                dismissByFadeOnly = false
+                                isDropdownOpen = false
+                            }
                             .padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
@@ -423,7 +454,7 @@ fun HomeScreen(
                     }
 
                     AnimatedVisibility(
-                        visible = isDropdownOpen,
+                        visible = isDropdownOpen || dismissByFadeOnly,
                         enter = expandVertically(
                             animationSpec = tween(
                                 durationMillis = 240,
@@ -448,13 +479,45 @@ fun HomeScreen(
                             )
                         )
                     ) {
+                        val contentSlidePx = with(density) { 10.dp.toPx() }
+                        val bodyFade = remember { Animatable(0f) }
+                        val footerFade = remember { Animatable(0f) }
+
+                        LaunchedEffect(isDropdownOpen) {
+                            if (isDropdownOpen) {
+                                bodyFade.snapTo(0f)
+                                footerFade.snapTo(0f)
+                                launch {
+                                    delay(70)
+                                    bodyFade.animateTo(
+                                        1f,
+                                        tween(240, easing = BimaMotion.EaseOutSnappy)
+                                    )
+                                }
+                                launch {
+                                    delay(130)
+                                    footerFade.animateTo(
+                                        1f,
+                                        tween(240, easing = BimaMotion.EaseOutSnappy)
+                                    )
+                                }
+                            }
+                        }
+
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            HorizontalDivider(color = colors.borderSubtle)
+                            HorizontalDivider(
+                                color = colors.borderSubtle,
+                                modifier = Modifier.graphicsLayer { alpha = bodyFade.value }
+                            )
 
                             if (uiState.portals.isEmpty()) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .graphicsLayer {
+                                            alpha = bodyFade.value
+                                            translationY = contentSlidePx * (1f - bodyFade.value)
+                                        }
                                         .padding(horizontal = 14.dp, vertical = 14.dp)
                                         .clip(RoundedCornerShape(BimaMotion.RadiusMd))
                                         .background(colors.surfaceCard)
@@ -489,10 +552,12 @@ fun HomeScreen(
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    uiState.portals.forEach { portal ->
+                                    uiState.portals.forEachIndexed { index, portal ->
                                         val isSelected = portal.id == uiState.selectedPortalId
                                         PortalDropdownItem(
                                             portal = portal,
+                                            index = index,
+                                            visible = isDropdownOpen,
                                             isSelected = isSelected,
                                             editDescription = strings.dialogEditTitle,
                                             onClick = {
@@ -500,6 +565,7 @@ fun HomeScreen(
                                                 isDropdownOpen = false
                                             },
                                             onEdit = {
+                                                dismissByFadeOnly = true
                                                 isDropdownOpen = false
                                                 editingPortal = portal
                                                 showPortalDialog = true
@@ -512,15 +578,23 @@ fun HomeScreen(
                                 }
                             }
 
-                            HorizontalDivider(color = colors.borderSubtle)
+                            HorizontalDivider(
+                                color = colors.borderSubtle,
+                                modifier = Modifier.graphicsLayer { alpha = footerFade.value }
+                            )
 
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .graphicsLayer {
+                                        alpha = footerFade.value
+                                        translationY = contentSlidePx * (1f - footerFade.value)
+                                    }
                                     .padding(12.dp)
                             ) {
                                 Button(
                                     onClick = {
+                                        dismissByFadeOnly = true
                                         isDropdownOpen = false
                                         editingPortal = null
                                         showPortalDialog = true
@@ -549,6 +623,7 @@ fun HomeScreen(
                         }
                     }
                 }
+                }
             }
         }
     }
@@ -573,6 +648,8 @@ fun HomeScreen(
 @Composable
 private fun PortalDropdownItem(
     portal: SchoolPortal,
+    index: Int,
+    visible: Boolean,
     isSelected: Boolean,
     editDescription: String,
     onClick: () -> Unit,
@@ -580,6 +657,18 @@ private fun PortalDropdownItem(
     onDelete: () -> Unit
 ) {
     val colors = BimaTheme.colors
+    val density = LocalDensity.current
+    val slidePx = with(density) { 8.dp.toPx() }
+    val itemFade = remember(portal.id) { Animatable(0f) }
+
+    LaunchedEffect(visible, portal.id) {
+        if (visible) {
+            itemFade.snapTo(0f)
+            delay((75L + index * 35L).coerceAtMost(215L))
+            itemFade.animateTo(1f, tween(220, easing = BimaMotion.EaseOutSnappy))
+        }
+    }
+
     val itemShape = RoundedCornerShape(BimaMotion.RadiusMd)
 
     Surface(
@@ -588,6 +677,10 @@ private fun PortalDropdownItem(
         border = if (isSelected) BorderStroke(1.dp, colors.borderSubtle) else null,
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                alpha = itemFade.value
+                translationY = slidePx * (1f - itemFade.value)
+            }
             .clip(itemShape)
             .clickable(onClick = onClick)
     ) {

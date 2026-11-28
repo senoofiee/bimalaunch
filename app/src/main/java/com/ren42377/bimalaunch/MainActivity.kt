@@ -19,8 +19,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -29,7 +27,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -41,7 +38,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import com.ren42377.bimalaunch.data.model.SchoolPortal
 import com.ren42377.bimalaunch.ui.components.BrandHeader
 import com.ren42377.bimalaunch.ui.components.DecorativeBackground
@@ -276,37 +272,27 @@ private fun MainLauncherScaffold(
                     val movingForward = targetState.ordinal > initialState.ordinal
                     val enterSlide = slideInHorizontally(
                         animationSpec = tween(
-                            durationMillis = 360,
+                            durationMillis = 320,
                             easing = BimaMotion.EaseOutSnappy
                         ),
                         initialOffsetX = { width ->
-                            if (movingForward) (width * 0.45f).toInt() else -(width * 0.45f).toInt()
+                            if (movingForward) width else -width
                         }
                     )
                     val exitSlide = slideOutHorizontally(
                         animationSpec = tween(
-                            durationMillis = 300,
+                            durationMillis = 320,
                             easing = BimaMotion.EaseOutSnappy
                         ),
                         targetOffsetX = { width ->
-                            if (movingForward) -(width * 0.30f).toInt() else (width * 0.30f).toInt()
+                            if (movingForward) -width else width
                         }
                     )
-                    val enterScale = scaleIn(
-                        initialScale = 0.94f,
-                        animationSpec = tween(360, easing = BimaMotion.EaseOutSnappy)
-                    )
-                    val exitScale = scaleOut(
-                        targetScale = 0.94f,
-                        animationSpec = tween(300, easing = BimaMotion.EaseOutSnappy)
-                    )
-                    (enterSlide + enterScale + fadeIn(tween(280))) togetherWith
-                        (exitSlide + exitScale + fadeOut(tween(220)))
+                    (enterSlide + fadeIn(tween(220))) togetherWith
+                        (exitSlide + fadeOut(tween(180)))
                 },
-                label = "mainTabCardTransition",
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(BimaMotion.RadiusLg))
+                label = "mainTabSlideTransition",
+                modifier = Modifier.weight(1f)
             ) { tab ->
                 when (tab) {
                     MainTab.HOME -> HomeScreen(
