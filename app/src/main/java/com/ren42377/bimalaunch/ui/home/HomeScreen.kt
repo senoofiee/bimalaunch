@@ -1,9 +1,18 @@
 package com.ren42377.bimalaunch.ui.home
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,17 +23,16 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,31 +41,47 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import com.ren42377.bimalaunch.R
 import com.ren42377.bimalaunch.data.model.SchoolPortal
 import com.ren42377.bimalaunch.security.UrlSanitizer
 import com.ren42377.bimalaunch.ui.strings.AppStrings
 import com.ren42377.bimalaunch.ui.theme.BimaMotion
 import com.ren42377.bimalaunch.ui.theme.BimaTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Main launcher tab matching the reference screen with Anthropic colors,
- * empty-by-default school dropdown with "Tambahkan +" dialog, and clickable developer links.
+ * a morphing school selector dropdown with "Tambahkan +" dialog, and clickable developer links.
  */
 @Composable
 fun HomeScreen(
     uiState: MainUiState,
     strings: AppStrings,
+    playEntranceAnimation: Boolean,
+    onEntranceFinished: () -> Unit,
     onEnterExam: (SchoolPortal) -> Unit,
     onSelectPortal: (String) -> Unit,
     onSavePortal: (
@@ -73,166 +97,460 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = BimaTheme.colors
-    var dropdownExpanded by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+
+    var isDropdownOpen by remember { mutableStateOf(false) }
+    var isMorphMounted by remember { mutableStateOf(false) }
+    val morphProgress = remember { Animatable(0f) }
+
     var showPortalDialog by remember { mutableStateOf(false) }
     var editingPortal by remember { mutableStateOf<SchoolPortal?>(null) }
 
-    val selectedPortal = uiState.selectedPortal
+    var rootPosition by remember { mutableStateOf(Offset.Zero) }
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    var selectorPosition by remember { mutableStateOf(Offset.Zero) }
+    var selectorSize by remember { mutableStateOf(IntSize.Zero) }
 
-    Column(
+    val selectedPortal = uiState.selectedPortal
+    val slideOffsetPx = with(density) { 22.dp.toPx() }
+    val initialProgress = if (playEntranceAnimation) 0f else 1f
+    val greetingAnim = remember { Animatable(initialProgress) }
+    val headlineAnim = remember { Animatable(initialProgress) }
+    val buttonsAnim = remember { Animatable(initialProgress) }
+    val devLabelAnim = remember { Animatable(initialProgress) }
+    val devCardAnim = remember { Animatable(initialProgress) }
+
+    LaunchedEffect(playEntranceAnimation) {
+        if (playEntranceAnimation) {
+            val spec = tween<Float>(durationMillis = 420, easing = BimaMotion.EaseOutSnappy)
+            launch { greetingAnim.animateTo(1f, spec) }
+            launch {
+                delay(60)
+                headlineAnim.animateTo(1f, spec)
+            }
+            launch {
+                delay(120)
+                buttonsAnim.animateTo(1f, spec)
+            }
+            launch {
+                delay(180)
+                devLabelAnim.animateTo(1f, spec)
+            }
+            devCardAnim.animateTo(1f, spec)
+            onEntranceFinished()
+        }
+    }
+
+    LaunchedEffect(isDropdownOpen) {
+        if (isDropdownOpen) {
+            isMorphMounted = true
+            morphProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = 260,
+                    easing = BimaMotion.EaseOutSnappy
+                )
+            )
+        } else if (isMorphMounted) {
+            morphProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = 200,
+                    easing = BimaMotion.EaseOutSnappy
+                )
+            )
+            isMorphMounted = false
+        }
+    }
+
+    BackHandler(enabled = isDropdownOpen) {
+        isDropdownOpen = false
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.Center
-    ) {
-        Spacer(modifier = Modifier.height(36.dp))
-
-        Text(
-            text = strings.homeGreeting,
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.textSecondary
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = strings.homeHeadline,
-            style = MaterialTheme.typography.displayLarge,
-            color = colors.textPrimary
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Button(
-                onClick = {
-                    if (selectedPortal != null) {
-                        onEnterExam(selectedPortal)
-                    }
-                },
-                enabled = selectedPortal != null,
-                shape = RoundedCornerShape(50),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primary,
-                    contentColor = colors.onPrimary,
-                    disabledContainerColor = colors.surfaceDisabled,
-                    disabledContentColor = colors.textDisabled
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(50.dp)
-            ) {
-                Text(
-                    text = strings.homeEnterButton,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_akar_arrow_right),
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
+            .onGloballyPositioned { coordinates ->
+                rootPosition = coordinates.positionInRoot()
+                rootSize = coordinates.size
             }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Spacer(modifier = Modifier.height(36.dp))
 
-            Box(modifier = Modifier.weight(1f)) {
-                OutlinedButton(
-                    onClick = { dropdownExpanded = true },
+            Text(
+                text = strings.homeGreeting,
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textSecondary,
+                modifier = Modifier.graphicsLayer {
+                    alpha = greetingAnim.value
+                    translationY = slideOffsetPx * (1f - greetingAnim.value)
+                }
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = strings.homeHeadline,
+                style = MaterialTheme.typography.displayLarge,
+                color = colors.textPrimary,
+                modifier = Modifier.graphicsLayer {
+                    alpha = headlineAnim.value
+                    translationY = slideOffsetPx * (1f - headlineAnim.value)
+                }
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = buttonsAnim.value
+                        translationY = slideOffsetPx * (1f - buttonsAnim.value)
+                    },
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = {
+                        if (selectedPortal != null) {
+                            onEnterExam(selectedPortal)
+                        }
+                    },
+                    enabled = selectedPortal != null,
                     shape = RoundedCornerShape(50),
                     contentPadding = PaddingValues(horizontal = 16.dp),
-                    border = BorderStroke(1.dp, colors.borderPrimary),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = colors.textPrimary
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary,
+                        disabledContainerColor = colors.surfaceDisabled,
+                        disabledContentColor = colors.textDisabled
                     ),
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
                         .height(50.dp)
                 ) {
                     Text(
-                        text = selectedPortal?.name ?: strings.homeSelectSchool,
+                        text = strings.homeEnterButton,
                         style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        maxLines = 1
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_akar_chevron_down),
+                        painter = painterResource(id = R.drawable.ic_akar_arrow_right),
                         contentDescription = null,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
 
-                SchoolDropdownMenu(
-                    expanded = dropdownExpanded,
-                    portals = uiState.portals,
-                    selectedPortalId = uiState.selectedPortalId,
-                    strings = strings,
-                    onDismiss = { dropdownExpanded = false },
-                    onSelectPortal = { portalId ->
-                        dropdownExpanded = false
-                        onSelectPortal(portalId)
-                    },
-                    onEditPortal = { portal ->
-                        dropdownExpanded = false
-                        editingPortal = portal
-                        showPortalDialog = true
-                    },
-                    onDeletePortal = { portalId ->
-                        onDeletePortal(portalId)
-                    },
-                    onAddClick = {
-                        dropdownExpanded = false
-                        editingPortal = null
-                        showPortalDialog = true
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .onGloballyPositioned { coordinates ->
+                            selectorPosition = coordinates.positionInRoot()
+                            selectorSize = coordinates.size
+                        }
+                        .graphicsLayer {
+                            alpha = if (isMorphMounted) 0f else 1f
+                        }
+                ) {
+                    OutlinedButton(
+                        onClick = { isDropdownOpen = true },
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        border = BorderStroke(1.dp, colors.borderPrimary),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = colors.textPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                    ) {
+                        Text(
+                            text = selectedPortal?.name ?: strings.homeSelectSchool,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_akar_chevron_down),
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
                     }
-                )
+                }
             }
+
+            Spacer(modifier = Modifier.height(48.dp))
+
+            Text(
+                text = strings.developerLabel,
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textSecondary,
+                modifier = Modifier.graphicsLayer {
+                    alpha = devLabelAnim.value
+                    translationY = slideOffsetPx * (1f - devLabelAnim.value)
+                }
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Surface(
+                shape = RoundedCornerShape(BimaMotion.RadiusLg),
+                color = colors.surfaceCard,
+                border = BorderStroke(1.dp, colors.borderSubtle),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = devCardAnim.value
+                        translationY = slideOffsetPx * (1f - devCardAnim.value)
+                    }
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    DeveloperRow(
+                        iconRes = R.drawable.ic_akar_github,
+                        label = strings.githubLabel,
+                        value = strings.githubHandle,
+                        onClick = onOpenGithub
+                    )
+                    HorizontalDivider(
+                        color = colors.borderSubtle,
+                        modifier = Modifier.padding(horizontal = 18.dp)
+                    )
+                    DeveloperRow(
+                        iconRes = R.drawable.ic_akar_whatsapp,
+                        label = strings.whatsappLabel,
+                        value = strings.whatsappDisplay,
+                        onClick = onOpenWhatsapp
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(120.dp))
         }
 
-        Spacer(modifier = Modifier.height(48.dp))
+        if (isMorphMounted && selectorSize.width > 0 && rootSize.width > 0) {
+            val progress = morphProgress.value.coerceIn(0f, 1f)
+            val horizontalPaddingPx = with(density) { 24.dp.toPx() }
+            val startLeftPx = selectorPosition.x - rootPosition.x
+            val startTopPx = selectorPosition.y - rootPosition.y
+            val startWidthPx = selectorSize.width.toFloat()
 
-        Text(
-            text = strings.developerLabel,
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.textSecondary
-        )
+            val targetLeftPx = horizontalPaddingPx
+            val targetWidthPx = (rootSize.width - horizontalPaddingPx * 2f)
+                .coerceAtLeast(startWidthPx)
 
-        Spacer(modifier = Modifier.height(12.dp))
+            val currentLeftPx = lerpFloat(startLeftPx, targetLeftPx, progress)
+            val currentWidthDp = with(density) {
+                lerpFloat(startWidthPx, targetWidthPx, progress).toDp()
+            }
+            val cornerRadius = lerp(25.dp, BimaMotion.RadiusLg, progress)
+            val containerColor = Color(
+                red = lerpFloat(colors.background.red, colors.surfaceElevated.red, progress),
+                green = lerpFloat(colors.background.green, colors.surfaceElevated.green, progress),
+                blue = lerpFloat(colors.background.blue, colors.surfaceElevated.blue, progress),
+                alpha = 1f
+            )
 
-        Surface(
-            shape = RoundedCornerShape(BimaMotion.RadiusLg),
-            color = colors.surfaceCard,
-            border = BorderStroke(1.dp, colors.borderSubtle),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                DeveloperRow(
-                    iconRes = R.drawable.ic_akar_github,
-                    label = strings.githubLabel,
-                    value = strings.githubHandle,
-                    onClick = onOpenGithub
-                )
-                HorizontalDivider(
-                    color = colors.borderSubtle,
-                    modifier = Modifier.padding(horizontal = 18.dp)
-                )
-                DeveloperRow(
-                    iconRes = R.drawable.ic_akar_whatsapp,
-                    label = strings.whatsappLabel,
-                    value = strings.whatsappDisplay,
-                    onClick = onOpenWhatsapp
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.10f * progress))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        isDropdownOpen = false
+                    }
+            )
+
+            Surface(
+                shape = RoundedCornerShape(cornerRadius),
+                color = containerColor,
+                border = BorderStroke(1.dp, colors.borderPrimary),
+                shadowElevation = (10f * progress).dp,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            x = currentLeftPx.roundToInt(),
+                            y = startTopPx.roundToInt()
+                        )
+                    }
+                    .width(currentWidthDp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {}
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .clickable { isDropdownOpen = false }
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = selectedPortal?.name ?: strings.homeSelectSchool,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_akar_chevron_down),
+                            contentDescription = null,
+                            tint = colors.textPrimary,
+                            modifier = Modifier
+                                .size(15.dp)
+                                .graphicsLayer {
+                                    rotationZ = 180f * progress
+                                }
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = isDropdownOpen,
+                        enter = expandVertically(
+                            animationSpec = tween(
+                                durationMillis = 240,
+                                easing = BimaMotion.EaseOutSnappy
+                            )
+                        ) + fadeIn(
+                            animationSpec = tween(
+                                durationMillis = 160,
+                                delayMillis = 50,
+                                easing = BimaMotion.EaseOutSnappy
+                            )
+                        ),
+                        exit = shrinkVertically(
+                            animationSpec = tween(
+                                durationMillis = 160,
+                                easing = BimaMotion.EaseOutSnappy
+                            )
+                        ) + fadeOut(
+                            animationSpec = tween(
+                                durationMillis = 100,
+                                easing = BimaMotion.EaseOutSnappy
+                            )
+                        )
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            HorizontalDivider(color = colors.borderSubtle)
+
+                            if (uiState.portals.isEmpty()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                                        .clip(RoundedCornerShape(BimaMotion.RadiusMd))
+                                        .background(colors.surfaceCard)
+                                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_akar_globe),
+                                        contentDescription = null,
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = strings.dropdownEmptyMessage,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textSecondary
+                                    )
+                                }
+                            } else {
+                                val maxListHeightDp = with(density) {
+                                    (rootSize.height - startTopPx - 230.dp.toPx())
+                                        .toDp()
+                                        .coerceIn(100.dp, 220.dp)
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = maxListHeightDp)
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    uiState.portals.forEach { portal ->
+                                        val isSelected = portal.id == uiState.selectedPortalId
+                                        PortalDropdownItem(
+                                            portal = portal,
+                                            isSelected = isSelected,
+                                            editDescription = strings.dialogEditTitle,
+                                            onClick = {
+                                                onSelectPortal(portal.id)
+                                                isDropdownOpen = false
+                                            },
+                                            onEdit = {
+                                                isDropdownOpen = false
+                                                editingPortal = portal
+                                                showPortalDialog = true
+                                            },
+                                            onDelete = {
+                                                onDeletePortal(portal.id)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(color = colors.borderSubtle)
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        isDropdownOpen = false
+                                        editingPortal = null
+                                        showPortalDialog = true
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.primary,
+                                        contentColor = colors.onPrimary
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(46.dp)
+                                ) {
+                                    Text(
+                                        text = strings.dropdownAddButton,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_akar_plus),
+                                        contentDescription = strings.dropdownAddButton,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
-
-        Spacer(modifier = Modifier.height(120.dp))
     }
 
     if (showPortalDialog) {
@@ -253,137 +571,81 @@ fun HomeScreen(
 }
 
 @Composable
-private fun SchoolDropdownMenu(
-    expanded: Boolean,
-    portals: List<SchoolPortal>,
-    selectedPortalId: String?,
-    strings: AppStrings,
-    onDismiss: () -> Unit,
-    onSelectPortal: (String) -> Unit,
-    onEditPortal: (SchoolPortal) -> Unit,
-    onDeletePortal: (String) -> Unit,
-    onAddClick: () -> Unit
+private fun PortalDropdownItem(
+    portal: SchoolPortal,
+    isSelected: Boolean,
+    editDescription: String,
+    onClick: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val colors = BimaTheme.colors
+    val itemShape = RoundedCornerShape(BimaMotion.RadiusMd)
 
-    MaterialTheme(
-        colorScheme = MaterialTheme.colorScheme.copy(surface = colors.surfaceElevated)
+    Surface(
+        shape = itemShape,
+        color = if (isSelected) colors.surfaceCard else Color.Transparent,
+        border = if (isSelected) BorderStroke(1.dp, colors.borderSubtle) else null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(itemShape)
+            .clickable(onClick = onClick)
     ) {
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = onDismiss,
+        Row(
             modifier = Modifier
-                .widthIn(min = 240.dp, max = 300.dp)
-                .background(colors.surfaceElevated)
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (portals.isEmpty()) {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = strings.dropdownEmptyMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textSecondary
-                        )
-                    },
-                    enabled = false,
-                    onClick = {}
+            Icon(
+                painter = painterResource(
+                    id = if (isSelected) R.drawable.ic_akar_circle_check else R.drawable.ic_akar_globe
+                ),
+                contentDescription = null,
+                tint = if (isSelected) colors.primary else colors.textSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = portal.name,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                    ),
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-            } else {
-                portals.forEach { portal ->
-                    val isSelected = portal.id == selectedPortalId
-                    DropdownMenuItem(
-                        text = {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = portal.name,
-                                        style = MaterialTheme.typography.bodyLarge.copy(
-                                            fontWeight = if (isSelected) {
-                                                FontWeight.SemiBold
-                                            } else {
-                                                FontWeight.Normal
-                                            }
-                                        ),
-                                        color = colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = UrlSanitizer.extractDisplayHost(portal.url),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (isSelected) {
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_akar_circle_check),
-                                        contentDescription = null,
-                                        tint = colors.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onEditPortal(portal) },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_akar_edit),
-                                        contentDescription = strings.dialogEditTitle,
-                                        tint = colors.textSecondary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onDeletePortal(portal.id) },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_akar_trash),
-                                        contentDescription = null,
-                                        tint = colors.error,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
-                        },
-                        onClick = { onSelectPortal(portal.id) }
-                    )
-                }
+                Text(
+                    text = UrlSanitizer.extractDisplayHost(portal.url),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-
-            HorizontalDivider(
-                color = colors.borderSubtle,
-                modifier = Modifier.padding(vertical = 4.dp)
-            )
-
-            DropdownMenuItem(
-                text = {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = strings.dropdownAddButton,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.textPrimary
-                        )
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_akar_plus),
-                            contentDescription = strings.dropdownAddButton,
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                },
-                onClick = onAddClick
-            )
+            IconButton(
+                onClick = onEdit,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_akar_edit),
+                    contentDescription = editDescription,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_akar_trash),
+                    contentDescription = null,
+                    tint = colors.error,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
         }
     }
 }
@@ -426,4 +688,8 @@ private fun DeveloperRow(
             color = colors.textSecondary
         )
     }
+}
+
+private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float {
+    return start + (stop - start) * fraction
 }

@@ -14,20 +14,34 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import com.ren42377.bimalaunch.data.model.SchoolPortal
 import com.ren42377.bimalaunch.ui.components.BrandHeader
 import com.ren42377.bimalaunch.ui.components.DecorativeBackground
@@ -87,81 +101,113 @@ class MainActivity : ComponentActivity() {
             }
 
             BimaLaunchTheme(darkTheme = uiState.isDarkTheme) {
-                if (!uiState.isLoaded) {
-                    DecorativeBackground {}
-                } else if (!uiState.hasCompletedOnboarding) {
-                    val currentStep = OnboardingStep.entries
-                        .getOrElse(onboardingStepIndex) { OnboardingStep.NOTIFICATIONS }
+                val rootStage = when {
+                    !uiState.isLoaded -> RootStage.LOADING
+                    !uiState.hasCompletedOnboarding -> RootStage.ONBOARDING
+                    else -> RootStage.MAIN
+                }
 
-                    OnboardingScreen(
-                        step = currentStep,
-                        strings = strings,
-                        onAllowNotificationsClick = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                notificationPermissionLauncher.launch(
-                                    Manifest.permission.POST_NOTIFICATIONS
+                DecorativeBackground {
+                    AnimatedContent(
+                        targetState = rootStage,
+                        transitionSpec = {
+                            fadeIn(
+                                animationSpec = tween(
+                                    durationMillis = 320,
+                                    easing = BimaMotion.EaseOutSnappy
                                 )
-                            } else {
-                                onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
-                            }
-                        },
-                        onAllowInstallClick = {
-                            if (packageManager.canRequestPackageInstalls()) {
-                                viewModel.completeOnboarding()
-                            } else {
-                                val intent = Intent(
-                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                    Uri.parse("package:$packageName")
+                            ) togetherWith fadeOut(
+                                animationSpec = tween(
+                                    durationMillis = 200,
+                                    easing = BimaMotion.EaseOutSnappy
                                 )
-                                try {
-                                    installPermissionLauncher.launch(intent)
-                                } catch (_: ActivityNotFoundException) {
-                                    val fallbackIntent = Intent(
-                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        Uri.parse("package:$packageName")
-                                    )
-                                    installPermissionLauncher.launch(fallbackIntent)
-                                }
-                            }
-                        },
-                        onSkipStepClick = {
-                            if (currentStep == OnboardingStep.NOTIFICATIONS) {
-                                onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
-                            } else {
-                                viewModel.completeOnboarding()
-                            }
-                        },
-                        onBackToPreviousStep = {
-                            onboardingStepIndex = OnboardingStep.NOTIFICATIONS.index
-                        }
-                    )
-                } else {
-                    MainLauncherScaffold(
-                        uiState = uiState,
-                        strings = strings,
-                        onToggleLanguage = { viewModel.toggleLanguage() },
-                        onToggleTheme = { viewModel.toggleTheme() },
-                        onEnterExam = { portal ->
-                            val intent = ExamActivity.createIntent(
-                                context = this@MainActivity,
-                                portal = portal,
-                                isDarkTheme = uiState.isDarkTheme,
-                                languageCode = uiState.language.code
                             )
-                            startActivity(intent)
                         },
-                        onSelectPortal = { portalId -> viewModel.selectPortal(portalId) },
-                        onSavePortal = { editingId, name, url, customUa, examKey ->
-                            viewModel.savePortal(editingId, name, url, customUa, examKey)
-                        },
-                        onDeletePortal = { portalId -> viewModel.deletePortal(portalId) },
-                        onOpenGithub = {
-                            openExternalUrl(GITHUB_URL, strings.linkOpenFailed)
-                        },
-                        onOpenWhatsapp = {
-                            openExternalUrl(WHATSAPP_URL, strings.linkOpenFailed)
+                        label = "rootStageTransition"
+                    ) { stage ->
+                        when (stage) {
+                            RootStage.LOADING -> {
+                                Box(modifier = Modifier.fillMaxSize())
+                            }
+
+                            RootStage.ONBOARDING -> {
+                            val currentStep = OnboardingStep.entries
+                                .getOrElse(onboardingStepIndex) { OnboardingStep.NOTIFICATIONS }
+
+                            OnboardingScreen(
+                                step = currentStep,
+                                strings = strings,
+                                onAllowNotificationsClick = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notificationPermissionLauncher.launch(
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        )
+                                    } else {
+                                        onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
+                                    }
+                                },
+                                onAllowInstallClick = {
+                                    if (packageManager.canRequestPackageInstalls()) {
+                                        viewModel.completeOnboarding()
+                                    } else {
+                                        val intent = Intent(
+                                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                            Uri.parse("package:$packageName")
+                                        )
+                                        try {
+                                            installPermissionLauncher.launch(intent)
+                                        } catch (_: ActivityNotFoundException) {
+                                            val fallbackIntent = Intent(
+                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                Uri.parse("package:$packageName")
+                                            )
+                                            installPermissionLauncher.launch(fallbackIntent)
+                                        }
+                                    }
+                                },
+                                onSkipStepClick = {
+                                    if (currentStep == OnboardingStep.NOTIFICATIONS) {
+                                        onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
+                                    } else {
+                                        viewModel.completeOnboarding()
+                                    }
+                                },
+                                onBackToPreviousStep = {
+                                    onboardingStepIndex = OnboardingStep.NOTIFICATIONS.index
+                                }
+                            )
                         }
-                    )
+
+                        RootStage.MAIN -> {
+                            MainLauncherScaffold(
+                                uiState = uiState,
+                                strings = strings,
+                                onToggleLanguage = { viewModel.toggleLanguage() },
+                                onToggleTheme = { viewModel.toggleTheme() },
+                                onEnterExam = { portal ->
+                                    val intent = ExamActivity.createIntent(
+                                        context = this@MainActivity,
+                                        portal = portal,
+                                        isDarkTheme = uiState.isDarkTheme,
+                                        languageCode = uiState.language.code
+                                    )
+                                    startActivity(intent)
+                                },
+                                onSelectPortal = { portalId -> viewModel.selectPortal(portalId) },
+                                onSavePortal = { editingId, name, url, customUa, examKey ->
+                                    viewModel.savePortal(editingId, name, url, customUa, examKey)
+                                },
+                                onDeletePortal = { portalId -> viewModel.deletePortal(portalId) },
+                                onOpenGithub = {
+                                    openExternalUrl(GITHUB_URL, strings.linkOpenFailed)
+                                },
+                                onOpenWhatsapp = {
+                                    openExternalUrl(WHATSAPP_URL, strings.linkOpenFailed)
+                                }
+                            )
+                        }
+                    }
+                }
                 }
             }
         }
@@ -182,6 +228,12 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class RootStage {
+    LOADING,
+    ONBOARDING,
+    MAIN
+}
+
 @Composable
 private fun MainLauncherScaffold(
     uiState: MainUiState,
@@ -196,51 +248,110 @@ private fun MainLauncherScaffold(
     onOpenWhatsapp: () -> Unit
 ) {
     var activeTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
+    var showBottomBar by remember { mutableStateOf(false) }
+    var playHomeEntrance by rememberSaveable { mutableStateOf(true) }
 
-    DecorativeBackground {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Column(
+    LaunchedEffect(Unit) {
+        showBottomBar = true
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
+            BrandHeader(
+                brandName = strings.brandName,
+                showControls = true,
+                language = uiState.language,
+                isDarkTheme = uiState.isDarkTheme,
+                onToggleLanguage = onToggleLanguage,
+                onToggleTheme = onToggleTheme
+            )
+
+            AnimatedContent(
+                targetState = activeTab,
+                transitionSpec = {
+                    val movingForward = targetState.ordinal > initialState.ordinal
+                    val enterSlide = slideInHorizontally(
+                        animationSpec = tween(
+                            durationMillis = 360,
+                            easing = BimaMotion.EaseOutSnappy
+                        ),
+                        initialOffsetX = { width ->
+                            if (movingForward) (width * 0.45f).toInt() else -(width * 0.45f).toInt()
+                        }
+                    )
+                    val exitSlide = slideOutHorizontally(
+                        animationSpec = tween(
+                            durationMillis = 300,
+                            easing = BimaMotion.EaseOutSnappy
+                        ),
+                        targetOffsetX = { width ->
+                            if (movingForward) -(width * 0.30f).toInt() else (width * 0.30f).toInt()
+                        }
+                    )
+                    val enterScale = scaleIn(
+                        initialScale = 0.94f,
+                        animationSpec = tween(360, easing = BimaMotion.EaseOutSnappy)
+                    )
+                    val exitScale = scaleOut(
+                        targetScale = 0.94f,
+                        animationSpec = tween(300, easing = BimaMotion.EaseOutSnappy)
+                    )
+                    (enterSlide + enterScale + fadeIn(tween(280))) togetherWith
+                        (exitSlide + exitScale + fadeOut(tween(220)))
+                },
+                label = "mainTabCardTransition",
                 modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-            ) {
-                BrandHeader(
-                    brandName = strings.brandName,
-                    showControls = true,
-                    language = uiState.language,
-                    isDarkTheme = uiState.isDarkTheme,
-                    onToggleLanguage = onToggleLanguage,
-                    onToggleTheme = onToggleTheme
-                )
+                    .weight(1f)
+                    .clip(RoundedCornerShape(BimaMotion.RadiusLg))
+            ) { tab ->
+                when (tab) {
+                    MainTab.HOME -> HomeScreen(
+                        uiState = uiState,
+                        strings = strings,
+                        playEntranceAnimation = playHomeEntrance,
+                        onEntranceFinished = { playHomeEntrance = false },
+                        onEnterExam = onEnterExam,
+                        onSelectPortal = onSelectPortal,
+                        onSavePortal = onSavePortal,
+                        onDeletePortal = onDeletePortal,
+                        onOpenGithub = onOpenGithub,
+                        onOpenWhatsapp = onOpenWhatsapp
+                    )
 
-                Crossfade(
-                    targetState = activeTab,
-                    animationSpec = BimaMotion.baseTween(),
-                    label = "mainTabCrossfade",
-                    modifier = Modifier.weight(1f)
-                ) { tab ->
-                    when (tab) {
-                        MainTab.HOME -> HomeScreen(
-                            uiState = uiState,
-                            strings = strings,
-                            onEnterExam = onEnterExam,
-                            onSelectPortal = onSelectPortal,
-                            onSavePortal = onSavePortal,
-                            onDeletePortal = onDeletePortal,
-                            onOpenGithub = onOpenGithub,
-                            onOpenWhatsapp = onOpenWhatsapp
-                        )
-
-                        MainTab.SETTINGS -> SettingsScreen(strings = strings)
-                    }
+                    MainTab.SETTINGS -> SettingsScreen(strings = strings)
                 }
             }
+        }
 
+        AnimatedVisibility(
+            visible = showBottomBar,
+            enter = slideInVertically(
+                animationSpec = tween(
+                    durationMillis = 480,
+                    delayMillis = 160,
+                    easing = BimaMotion.EaseOutSnappy
+                ),
+                initialOffsetY = { fullHeight -> fullHeight + 120 }
+            ) + fadeIn(
+                animationSpec = tween(
+                    durationMillis = 320,
+                    delayMillis = 160,
+                    easing = BimaMotion.EaseOutSnappy
+                )
+            ),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
             FloatingBottomBar(
                 selectedTab = activeTab,
                 strings = strings,
-                onSelectTab = { activeTab = it },
-                modifier = Modifier.align(Alignment.BottomCenter)
+                onSelectTab = {
+                    playHomeEntrance = false
+                    activeTab = it
+                }
             )
         }
     }
