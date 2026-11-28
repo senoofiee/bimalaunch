@@ -23,6 +23,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,6 +44,7 @@ import com.ren42377.bimalaunch.ui.components.BrandHeader
 import com.ren42377.bimalaunch.ui.components.DecorativeBackground
 import com.ren42377.bimalaunch.ui.components.FloatingBottomBar
 import com.ren42377.bimalaunch.ui.components.MainTab
+import com.ren42377.bimalaunch.ui.home.AddSchoolDialog
 import com.ren42377.bimalaunch.ui.home.HomeScreen
 import com.ren42377.bimalaunch.ui.home.MainUiState
 import com.ren42377.bimalaunch.ui.home.MainViewModel
@@ -73,6 +75,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by viewModel.uiState.collectAsState()
+            val systemIsDark = isSystemInDarkTheme()
+            val isDarkTheme = uiState.themeMode.resolveDarkTheme(systemIsDark)
             val strings = AppStrings.forLanguage(uiState.language)
             var onboardingStepIndex by rememberSaveable { mutableIntStateOf(0) }
 
@@ -96,7 +100,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            BimaLaunchTheme(darkTheme = uiState.isDarkTheme) {
+            BimaLaunchTheme(darkTheme = isDarkTheme) {
                 val rootStage = when {
                     !uiState.isLoaded -> RootStage.LOADING
                     !uiState.hasCompletedOnboarding -> RootStage.ONBOARDING
@@ -177,14 +181,15 @@ class MainActivity : ComponentActivity() {
                         RootStage.MAIN -> {
                             MainLauncherScaffold(
                                 uiState = uiState,
+                                isDarkTheme = isDarkTheme,
                                 strings = strings,
                                 onToggleLanguage = { viewModel.toggleLanguage() },
-                                onToggleTheme = { viewModel.toggleTheme() },
+                                onToggleTheme = { viewModel.toggleTheme(systemIsDark) },
                                 onEnterExam = { portal ->
                                     val intent = ExamActivity.createIntent(
                                         context = this@MainActivity,
                                         portal = portal,
-                                        isDarkTheme = uiState.isDarkTheme,
+                                        isDarkTheme = isDarkTheme,
                                         languageCode = uiState.language.code
                                     )
                                     startActivity(intent)
@@ -240,6 +245,7 @@ private enum class RootStage {
 @Composable
 private fun MainLauncherScaffold(
     uiState: MainUiState,
+    isDarkTheme: Boolean,
     strings: AppStrings,
     onToggleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
@@ -253,6 +259,8 @@ private fun MainLauncherScaffold(
     var activeTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var showBottomBar by remember { mutableStateOf(false) }
     var playHomeEntrance by rememberSaveable { mutableStateOf(true) }
+    var showPortalDialog by remember { mutableStateOf(false) }
+    var editingPortal by remember { mutableStateOf<SchoolPortal?>(null) }
 
     LaunchedEffect(Unit) {
         showBottomBar = true
@@ -268,7 +276,7 @@ private fun MainLauncherScaffold(
                 brandName = strings.brandName,
                 showControls = true,
                 language = uiState.language,
-                isDarkTheme = uiState.isDarkTheme,
+                isDarkTheme = isDarkTheme,
                 onToggleLanguage = onToggleLanguage,
                 onToggleTheme = onToggleTheme
             )
@@ -309,7 +317,10 @@ private fun MainLauncherScaffold(
                         onEntranceFinished = { playHomeEntrance = false },
                         onEnterExam = onEnterExam,
                         onSelectPortal = onSelectPortal,
-                        onSavePortal = onSavePortal,
+                        onOpenPortalDialog = { portal ->
+                            editingPortal = portal
+                            showPortalDialog = true
+                        },
                         onDeletePortal = onDeletePortal,
                         onOpenGithub = onOpenGithub,
                         onOpenWhatsapp = onOpenWhatsapp
@@ -347,5 +358,23 @@ private fun MainLauncherScaffold(
                 }
             )
         }
+
+        AddSchoolDialog(
+            visible = showPortalDialog,
+            strings = strings,
+            editingPortal = editingPortal,
+            onDismiss = { showPortalDialog = false },
+            onSave = { name, url, customUserAgent, examKey, customAppSignature ->
+                onSavePortal(
+                    editingPortal?.id,
+                    name,
+                    url,
+                    customUserAgent,
+                    examKey,
+                    customAppSignature
+                )
+                showPortalDialog = false
+            }
+        )
     }
 }

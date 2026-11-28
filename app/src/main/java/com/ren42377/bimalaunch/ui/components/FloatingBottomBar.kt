@@ -1,7 +1,7 @@
 package com.ren42377.bimalaunch.ui.components
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,13 +26,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.ren42377.bimalaunch.R
 import com.ren42377.bimalaunch.ui.strings.AppStrings
 import com.ren42377.bimalaunch.ui.theme.BimaMotion
 import com.ren42377.bimalaunch.ui.theme.BimaTheme
+import com.ren42377.bimalaunch.ui.theme.fastLerpColor
 
 enum class MainTab {
     HOME,
@@ -100,16 +100,13 @@ private fun BottomNavItem(
     modifier: Modifier = Modifier
 ) {
     val colors = BimaTheme.colors
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) colors.primary else Color.Transparent,
+    val selectedFraction by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
         animationSpec = BimaMotion.baseTween(),
-        label = "navPillColor"
+        label = "navPillFraction"
     )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) colors.onPrimary else colors.textSecondary,
-        animationSpec = BimaMotion.baseTween(),
-        label = "navContentColor"
-    )
+    val containerColor = colors.primary.copy(alpha = selectedFraction)
+    val contentColor = fastLerpColor(colors.textSecondary, colors.onPrimary, selectedFraction)
 
     Column(
         modifier = modifier

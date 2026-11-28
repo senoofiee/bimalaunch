@@ -1,7 +1,9 @@
 package com.ren42377.bimalaunch.ui.theme
 
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.Color
 
 /**
@@ -56,4 +58,37 @@ val DarkBimaColors = BimaColors(
     error = Color(0xFFE57368)
 )
 
-val LocalBimaColors = staticCompositionLocalOf { LightBimaColors }
+fun fastLerpColor(start: Color, stop: Color, fraction: Float): Color {
+    if (fraction <= 0f) return start
+    if (fraction >= 1f) return stop
+    return Color(
+        red = start.red + (stop.red - start.red) * fraction,
+        green = start.green + (stop.green - start.green) * fraction,
+        blue = start.blue + (stop.blue - start.blue) * fraction,
+        alpha = start.alpha + (stop.alpha - start.alpha) * fraction
+    )
+}
+
+fun lerpBimaColors(start: BimaColors, stop: BimaColors, fraction: Float): BimaColors {
+    if (fraction <= 0.001f) return start
+    if (fraction >= 0.999f) return stop
+    return BimaColors(
+        background = fastLerpColor(start.background, stop.background, fraction),
+        backgroundBlob = fastLerpColor(start.backgroundBlob, stop.backgroundBlob, fraction),
+        primary = fastLerpColor(start.primary, stop.primary, fraction),
+        onPrimary = fastLerpColor(start.onPrimary, stop.onPrimary, fraction),
+        surfaceCard = fastLerpColor(start.surfaceCard, stop.surfaceCard, fraction),
+        surfaceElevated = fastLerpColor(start.surfaceElevated, stop.surfaceElevated, fraction),
+        surfaceDisabled = fastLerpColor(start.surfaceDisabled, stop.surfaceDisabled, fraction),
+        textPrimary = fastLerpColor(start.textPrimary, stop.textPrimary, fraction),
+        textSecondary = fastLerpColor(start.textSecondary, stop.textSecondary, fraction),
+        textDisabled = fastLerpColor(start.textDisabled, stop.textDisabled, fraction),
+        borderPrimary = fastLerpColor(start.borderPrimary, stop.borderPrimary, fraction),
+        borderSubtle = fastLerpColor(start.borderSubtle, stop.borderSubtle, fraction),
+        error = fastLerpColor(start.error, stop.error, fraction)
+    )
+}
+
+val LocalBimaColors = compositionLocalOf { LightBimaColors }
+
+val LocalBimaThemeFraction = compositionLocalOf<State<Float>> { mutableFloatStateOf(0f) }

@@ -15,11 +15,34 @@ enum class AppLanguage(val code: String) {
 }
 
 /**
+ * Theme resolution strategy supporting adaptive system mode as well as manual overrides.
+ */
+enum class AppThemeMode(val code: String) {
+    SYSTEM("system"),
+    LIGHT("light"),
+    DARK("dark");
+
+    fun resolveDarkTheme(systemIsDark: Boolean): Boolean {
+        return when (this) {
+            SYSTEM -> systemIsDark
+            LIGHT -> false
+            DARK -> true
+        }
+    }
+
+    companion object {
+        fun fromCode(code: String?): AppThemeMode {
+            return entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: SYSTEM
+        }
+    }
+}
+
+/**
  * Persisted application preferences for onboarding, theme, language, and active school selection.
  */
 data class AppSettings(
     val hasCompletedOnboarding: Boolean = false,
-    val isDarkTheme: Boolean = false,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val language: AppLanguage = AppLanguage.ID,
     val selectedPortalId: String? = null
 )

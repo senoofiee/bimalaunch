@@ -2,6 +2,7 @@ package com.ren42377.bimalaunch.ui.home
 
 import com.ren42377.bimalaunch.data.model.AppLanguage
 import com.ren42377.bimalaunch.data.model.AppSettings
+import com.ren42377.bimalaunch.data.model.AppThemeMode
 import com.ren42377.bimalaunch.data.model.SchoolPortal
 import com.ren42377.bimalaunch.data.repository.PortalRepository
 import com.ren42377.bimalaunch.data.repository.SettingsRepository
@@ -95,15 +96,41 @@ class MainViewModelTest {
         val job = launch { viewModel.uiState.collect() }
         advanceUntilIdle()
 
+        assertEquals(AppThemeMode.SYSTEM, viewModel.uiState.value.themeMode)
+        assertTrue(viewModel.uiState.value.themeMode.resolveDarkTheme(systemIsDark = true))
+        assertFalse(viewModel.uiState.value.themeMode.resolveDarkTheme(systemIsDark = false))
+
         viewModel.completeOnboarding()
-        viewModel.toggleTheme()
+        viewModel.toggleTheme(systemIsDark = false)
         viewModel.toggleLanguage()
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
         assertTrue(state.hasCompletedOnboarding)
-        assertTrue(state.isDarkTheme)
+        assertEquals(AppThemeMode.DARK, state.themeMode)
         assertEquals(AppLanguage.EN, state.language)
+
+        // Toggling back to the system theme restores adaptive SYSTEM mode.
+        viewModel.toggleTheme(systemIsDark = false)
+        advanceUntilIdle()
+        assertEquals(AppThemeMode.SYSTEM, viewModel.uiState.value.themeMode)
+        job.cancel()
+    }
+
+    @Test
+    fun adaptiveToggleOverridesAndReturnsToSystemInDarkMode() = runTest {
+        val repo = FakeStorage()
+        val viewModel = MainViewModel(repo, repo)
+        val job = launch { viewModel.uiState.collect() }
+        advanceUntilIdle()
+
+        viewModel.toggleTheme(systemIsDark = true)
+        advanceUntilIdle()
+        assertEquals(AppThemeMode.LIGHT, viewModel.uiState.value.themeMode)
+
+        viewModel.toggleTheme(systemIsDark = true)
+        advanceUntilIdle()
+        assertEquals(AppThemeMode.SYSTEM, viewModel.uiState.value.themeMode)
         job.cancel()
     }
 
@@ -152,8 +179,8 @@ class MainViewModelTest {
             settingsFlow.value = settingsFlow.value.copy(hasCompletedOnboarding = completed)
         }
 
-        override suspend fun setDarkTheme(isDark: Boolean) {
-            settingsFlow.value = settingsFlow.value.copy(isDarkTheme = isDark)
+        override suspend fun setThemeMode(mode: AppThemeMode) {
+            settingsFlow.value = settingsFlow.value.copy(themeMode = mode)
         }
 
         override suspend fun setLanguage(language: AppLanguage) {

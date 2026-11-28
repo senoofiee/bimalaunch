@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -84,14 +85,7 @@ fun HomeScreen(
     onEntranceFinished: () -> Unit,
     onEnterExam: (SchoolPortal) -> Unit,
     onSelectPortal: (String) -> Unit,
-    onSavePortal: (
-        editingPortalId: String?,
-        name: String,
-        url: String,
-        customUserAgent: String,
-        examKey: String,
-        customAppSignature: String
-    ) -> Unit,
+    onOpenPortalDialog: (SchoolPortal?) -> Unit,
     onDeletePortal: (String) -> Unit,
     onOpenGithub: () -> Unit,
     onOpenWhatsapp: () -> Unit,
@@ -105,9 +99,6 @@ fun HomeScreen(
     var dismissByFadeOnly by remember { mutableStateOf(false) }
     val morphProgress = remember { Animatable(0f) }
     val overlayFade = remember { Animatable(1f) }
-
-    var showPortalDialog by remember { mutableStateOf(false) }
-    var editingPortal by remember { mutableStateOf<SchoolPortal?>(null) }
 
     var rootPosition by remember { mutableStateOf(Offset.Zero) }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
@@ -190,8 +181,9 @@ fun HomeScreen(
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { coordinates ->
-                rootPosition = coordinates.positionInRoot()
-                rootSize = coordinates.size
+                val pos = coordinates.positionInRoot()
+                if (rootPosition != pos) rootPosition = pos
+                if (rootSize != coordinates.size) rootSize = coordinates.size
             }
     ) {
         Column(
@@ -273,8 +265,9 @@ fun HomeScreen(
                     modifier = Modifier
                         .weight(1f)
                         .onGloballyPositioned { coordinates ->
-                            selectorPosition = coordinates.positionInRoot()
-                            selectorSize = coordinates.size
+                            val pos = coordinates.positionInRoot()
+                            if (selectorPosition != pos) selectorPosition = pos
+                            if (selectorSize != coordinates.size) selectorSize = coordinates.size
                         }
                         .graphicsLayer {
                             alpha = if (isMorphMounted) 1f - overlayFade.value else 1f
@@ -358,298 +351,308 @@ fun HomeScreen(
         }
 
         if (isMorphMounted && selectorSize.width > 0 && rootSize.width > 0) {
-            val progress = morphProgress.value.coerceIn(0f, 1f)
-            val horizontalPaddingPx = with(density) { 24.dp.toPx() }
-            val startLeftPx = selectorPosition.x - rootPosition.x
-            val startTopPx = selectorPosition.y - rootPosition.y
-            val startWidthPx = selectorSize.width.toFloat()
-
-            val targetLeftPx = horizontalPaddingPx
-            val targetWidthPx = (rootSize.width - horizontalPaddingPx * 2f)
-                .coerceAtLeast(startWidthPx)
-
-            val currentLeftPx = lerpFloat(startLeftPx, targetLeftPx, progress)
-            val currentWidthDp = with(density) {
-                lerpFloat(startWidthPx, targetWidthPx, progress).toDp()
-            }
-            val cornerRadius = lerp(25.dp, BimaMotion.RadiusLg, progress)
-            // Fades smoothly from transparent (matching the outlined button) to elevated surface.
-            val containerColor = colors.surfaceElevated.copy(alpha = progress)
-            val elevationDp = if (progress > 0.35f) {
-                (((progress - 0.35f) / 0.65f) * 8f).dp
-            } else {
-                0.dp
-            }
-
-            val overlayAlpha = overlayFade.value
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.10f * progress * overlayAlpha))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        dismissByFadeOnly = false
-                        isDropdownOpen = false
-                    }
+            MorphDropdownOverlay(
+                uiState = uiState,
+                strings = strings,
+                selectedPortal = selectedPortal,
+                isDropdownOpen = isDropdownOpen,
+                dismissByFadeOnly = dismissByFadeOnly,
+                rootPosition = rootPosition,
+                rootSize = rootSize,
+                selectorPosition = selectorPosition,
+                selectorSize = selectorSize,
+                morphProgressProvider = { morphProgress.value },
+                overlayAlphaProvider = { overlayFade.value },
+                onCloseWithMorph = {
+                    dismissByFadeOnly = false
+                    isDropdownOpen = false
+                },
+                onSelectPortal = { portalId ->
+                    onSelectPortal(portalId)
+                    isDropdownOpen = false
+                },
+                onEditPortal = { portal ->
+                    dismissByFadeOnly = true
+                    isDropdownOpen = false
+                    onOpenPortalDialog(portal)
+                },
+                onAddPortal = {
+                    dismissByFadeOnly = true
+                    isDropdownOpen = false
+                    onOpenPortalDialog(null)
+                },
+                onDeletePortal = onDeletePortal
             )
+        }
+    }
+}
 
-            Box(
-                modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            x = currentLeftPx.roundToInt(),
-                            y = startTopPx.roundToInt()
-                        )
-                    }
-                    .width(currentWidthDp)
-                    .graphicsLayer {
-                        alpha = overlayAlpha
-                    }
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(cornerRadius),
-                    color = containerColor,
-                    border = BorderStroke(1.dp, colors.borderPrimary),
-                    shadowElevation = elevationDp,
+@Composable
+private fun MorphDropdownOverlay(
+    uiState: MainUiState,
+    strings: AppStrings,
+    selectedPortal: SchoolPortal?,
+    isDropdownOpen: Boolean,
+    dismissByFadeOnly: Boolean,
+    rootPosition: Offset,
+    rootSize: IntSize,
+    selectorPosition: Offset,
+    selectorSize: IntSize,
+    morphProgressProvider: () -> Float,
+    overlayAlphaProvider: () -> Float,
+    onCloseWithMorph: () -> Unit,
+    onSelectPortal: (String) -> Unit,
+    onEditPortal: (SchoolPortal) -> Unit,
+    onAddPortal: () -> Unit,
+    onDeletePortal: (String) -> Unit
+) {
+    val colors = BimaTheme.colors
+    val density = LocalDensity.current
+    val progress = morphProgressProvider().coerceIn(0f, 1f)
+    val overlayAlpha = overlayAlphaProvider()
+
+    val horizontalPaddingPx = with(density) { 24.dp.toPx() }
+    val startLeftPx = selectorPosition.x - rootPosition.x
+    val startTopPx = selectorPosition.y - rootPosition.y
+    val startWidthPx = selectorSize.width.toFloat()
+
+    val targetLeftPx = horizontalPaddingPx
+    val targetWidthPx = (rootSize.width - horizontalPaddingPx * 2f).coerceAtLeast(startWidthPx)
+
+    val currentLeftPx = lerpFloat(startLeftPx, targetLeftPx, progress)
+    val currentWidthDp = with(density) {
+        lerpFloat(startWidthPx, targetWidthPx, progress).toDp()
+    }
+    val cornerRadius = lerp(25.dp, BimaMotion.RadiusLg, progress)
+    val containerColor = colors.surfaceElevated.copy(alpha = progress)
+    // Apply elevation only near settled open state so RenderNode shadows do not thrash per frame.
+    val elevationDp = if (progress >= 0.92f) 6.dp else 0.dp
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind {
+                drawRect(Color.Black.copy(alpha = 0.10f * progress * overlayAlpha))
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onCloseWithMorph
+            )
+    )
+
+    Box(
+        modifier = Modifier
+            .offset {
+                IntOffset(
+                    x = currentLeftPx.roundToInt(),
+                    y = startTopPx.roundToInt()
+                )
+            }
+            .width(currentWidthDp)
+            .graphicsLayer {
+                alpha = overlayAlpha
+            }
+    ) {
+        Surface(
+            shape = RoundedCornerShape(cornerRadius),
+            color = containerColor,
+            border = BorderStroke(1.dp, colors.borderPrimary),
+            shadowElevation = elevationDp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {}
+                        .height(50.dp)
+                        .clickable(onClick = onCloseWithMorph)
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
+                    Text(
+                        text = selectedPortal?.name ?: strings.homeSelectSchool,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_akar_chevron_down),
+                        contentDescription = null,
+                        tint = colors.textPrimary,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .clickable {
-                                dismissByFadeOnly = false
-                                isDropdownOpen = false
+                            .size(15.dp)
+                            .graphicsLayer {
+                                rotationZ = 180f * progress
                             }
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = selectedPortal?.name ?: strings.homeSelectSchool,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_akar_chevron_down),
-                            contentDescription = null,
-                            tint = colors.textPrimary,
-                            modifier = Modifier
-                                .size(15.dp)
-                                .graphicsLayer {
-                                    rotationZ = 180f * progress
-                                }
-                        )
-                    }
+                    )
+                }
 
-                    AnimatedVisibility(
-                        visible = isDropdownOpen || dismissByFadeOnly,
-                        enter = expandVertically(
-                            animationSpec = tween(
-                                durationMillis = 240,
-                                easing = BimaMotion.EaseOutSnappy
-                            )
-                        ) + fadeIn(
-                            animationSpec = tween(
-                                durationMillis = 160,
-                                delayMillis = 50,
-                                easing = BimaMotion.EaseOutSnappy
-                            )
-                        ),
-                        exit = shrinkVertically(
-                            animationSpec = tween(
-                                durationMillis = 160,
-                                easing = BimaMotion.EaseOutSnappy
-                            )
-                        ) + fadeOut(
-                            animationSpec = tween(
-                                durationMillis = 100,
-                                easing = BimaMotion.EaseOutSnappy
-                            )
+                AnimatedVisibility(
+                    visible = isDropdownOpen || dismissByFadeOnly,
+                    enter = expandVertically(
+                        animationSpec = tween(
+                            durationMillis = 240,
+                            easing = BimaMotion.EaseOutSnappy
                         )
-                    ) {
-                        val contentSlidePx = with(density) { 10.dp.toPx() }
-                        val bodyFade = remember { Animatable(0f) }
-                        val footerFade = remember { Animatable(0f) }
+                    ) + fadeIn(
+                        animationSpec = tween(
+                            durationMillis = 160,
+                            delayMillis = 50,
+                            easing = BimaMotion.EaseOutSnappy
+                        )
+                    ),
+                    exit = shrinkVertically(
+                        animationSpec = tween(
+                            durationMillis = 160,
+                            easing = BimaMotion.EaseOutSnappy
+                        )
+                    ) + fadeOut(
+                        animationSpec = tween(
+                            durationMillis = 100,
+                            easing = BimaMotion.EaseOutSnappy
+                        )
+                    )
+                ) {
+                    val contentSlidePx = with(density) { 10.dp.toPx() }
+                    val bodyFade = remember { Animatable(0f) }
+                    val footerFade = remember { Animatable(0f) }
 
-                        LaunchedEffect(isDropdownOpen) {
-                            if (isDropdownOpen) {
-                                bodyFade.snapTo(0f)
-                                footerFade.snapTo(0f)
-                                launch {
-                                    delay(70)
-                                    bodyFade.animateTo(
-                                        1f,
-                                        tween(240, easing = BimaMotion.EaseOutSnappy)
-                                    )
-                                }
-                                launch {
-                                    delay(130)
-                                    footerFade.animateTo(
-                                        1f,
-                                        tween(240, easing = BimaMotion.EaseOutSnappy)
-                                    )
-                                }
+                    LaunchedEffect(isDropdownOpen) {
+                        if (isDropdownOpen) {
+                            bodyFade.snapTo(0f)
+                            footerFade.snapTo(0f)
+                            launch {
+                                delay(70)
+                                bodyFade.animateTo(
+                                    1f,
+                                    tween(240, easing = BimaMotion.EaseOutSnappy)
+                                )
+                            }
+                            launch {
+                                delay(130)
+                                footerFade.animateTo(
+                                    1f,
+                                    tween(240, easing = BimaMotion.EaseOutSnappy)
+                                )
                             }
                         }
+                    }
 
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            HorizontalDivider(
-                                color = colors.borderSubtle,
-                                modifier = Modifier.graphicsLayer { alpha = bodyFade.value }
-                            )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(
+                            color = colors.borderSubtle,
+                            modifier = Modifier.graphicsLayer { alpha = bodyFade.value }
+                        )
 
-                            if (uiState.portals.isEmpty()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .graphicsLayer {
-                                            alpha = bodyFade.value
-                                            translationY = contentSlidePx * (1f - bodyFade.value)
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 14.dp)
-                                        .clip(RoundedCornerShape(BimaMotion.RadiusMd))
-                                        .background(colors.surfaceCard)
-                                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_akar_globe),
-                                        contentDescription = null,
-                                        tint = colors.textSecondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = strings.dropdownEmptyMessage,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.textSecondary
-                                    )
-                                }
-                            } else {
-                                val maxListHeightDp = with(density) {
-                                    (rootSize.height - startTopPx - 230.dp.toPx())
-                                        .toDp()
-                                        .coerceIn(100.dp, 220.dp)
-                                }
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = maxListHeightDp)
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    uiState.portals.forEachIndexed { index, portal ->
-                                        val isSelected = portal.id == uiState.selectedPortalId
-                                        PortalDropdownItem(
-                                            portal = portal,
-                                            index = index,
-                                            visible = isDropdownOpen,
-                                            isSelected = isSelected,
-                                            editDescription = strings.dialogEditTitle,
-                                            onClick = {
-                                                onSelectPortal(portal.id)
-                                                isDropdownOpen = false
-                                            },
-                                            onEdit = {
-                                                dismissByFadeOnly = true
-                                                isDropdownOpen = false
-                                                editingPortal = portal
-                                                showPortalDialog = true
-                                            },
-                                            onDelete = {
-                                                onDeletePortal(portal.id)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            HorizontalDivider(
-                                color = colors.borderSubtle,
-                                modifier = Modifier.graphicsLayer { alpha = footerFade.value }
-                            )
-
-                            Box(
+                        if (uiState.portals.isEmpty()) {
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .graphicsLayer {
-                                        alpha = footerFade.value
-                                        translationY = contentSlidePx * (1f - footerFade.value)
+                                        alpha = bodyFade.value
+                                        translationY = contentSlidePx * (1f - bodyFade.value)
                                     }
-                                    .padding(12.dp)
+                                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                                    .clip(RoundedCornerShape(BimaMotion.RadiusMd))
+                                    .background(colors.surfaceCard)
+                                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Button(
-                                    onClick = {
-                                        dismissByFadeOnly = true
-                                        isDropdownOpen = false
-                                        editingPortal = null
-                                        showPortalDialog = true
-                                    },
-                                    shape = RoundedCornerShape(50),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = colors.primary,
-                                        contentColor = colors.onPrimary
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(46.dp)
-                                ) {
-                                    Text(
-                                        text = strings.dropdownAddButton,
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_akar_plus),
-                                        contentDescription = strings.dropdownAddButton,
-                                        modifier = Modifier.size(16.dp)
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_akar_globe),
+                                    contentDescription = null,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = strings.dropdownEmptyMessage,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textSecondary
+                                )
+                            }
+                        } else {
+                            val maxListHeightDp = with(density) {
+                                (rootSize.height - startTopPx - 230.dp.toPx())
+                                    .toDp()
+                                    .coerceIn(100.dp, 220.dp)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = maxListHeightDp)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                uiState.portals.forEachIndexed { index, portal ->
+                                    val isSelected = portal.id == uiState.selectedPortalId
+                                    PortalDropdownItem(
+                                        portal = portal,
+                                        index = index,
+                                        visible = isDropdownOpen,
+                                        isSelected = isSelected,
+                                        editDescription = strings.dialogEditTitle,
+                                        onClick = { onSelectPortal(portal.id) },
+                                        onEdit = { onEditPortal(portal) },
+                                        onDelete = { onDeletePortal(portal.id) }
                                     )
                                 }
                             }
                         }
+
+                        HorizontalDivider(
+                            color = colors.borderSubtle,
+                            modifier = Modifier.graphicsLayer { alpha = footerFade.value }
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    alpha = footerFade.value
+                                    translationY = contentSlidePx * (1f - footerFade.value)
+                                }
+                                .padding(12.dp)
+                        ) {
+                            Button(
+                                onClick = onAddPortal,
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.primary,
+                                    contentColor = colors.onPrimary
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                            ) {
+                                Text(
+                                    text = strings.dropdownAddButton,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_akar_plus),
+                                    contentDescription = strings.dropdownAddButton,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
-                }
                 }
             }
         }
-    }
-
-    if (showPortalDialog) {
-        AddSchoolDialog(
-            strings = strings,
-            editingPortal = editingPortal,
-            onDismiss = {
-                showPortalDialog = false
-                editingPortal = null
-            },
-            onSave = { name, url, customUserAgent, examKey, customAppSignature ->
-                onSavePortal(
-                    editingPortal?.id,
-                    name,
-                    url,
-                    customUserAgent,
-                    examKey,
-                    customAppSignature
-                )
-                showPortalDialog = false
-                editingPortal = null
-            }
-        )
     }
 }
 

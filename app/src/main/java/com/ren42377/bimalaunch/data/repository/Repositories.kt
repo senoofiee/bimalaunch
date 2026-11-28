@@ -2,6 +2,7 @@ package com.ren42377.bimalaunch.data.repository
 
 import com.ren42377.bimalaunch.data.model.AppLanguage
 import com.ren42377.bimalaunch.data.model.AppSettings
+import com.ren42377.bimalaunch.data.model.AppThemeMode
 import com.ren42377.bimalaunch.data.model.SchoolPortal
 import kotlinx.coroutines.flow.Flow
 
@@ -32,7 +33,7 @@ interface SettingsRepository {
 
     suspend fun setOnboardingCompleted(completed: Boolean)
 
-    suspend fun setDarkTheme(isDark: Boolean)
+    suspend fun setThemeMode(mode: AppThemeMode)
 
     suspend fun setLanguage(language: AppLanguage)
 

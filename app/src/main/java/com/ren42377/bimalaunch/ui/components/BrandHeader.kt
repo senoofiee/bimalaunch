@@ -1,7 +1,6 @@
 package com.ren42377.bimalaunch.ui.components
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,11 +50,6 @@ fun BrandHeader(
     onToggleTheme: (() -> Unit)? = null
 ) {
     val colors = BimaTheme.colors
-    val controlBg by animateColorAsState(
-        targetValue = colors.surfaceCard,
-        animationSpec = BimaMotion.fastTween(),
-        label = "themeCircleBg"
-    )
 
     Row(
         modifier = modifier
@@ -118,7 +111,7 @@ fun BrandHeader(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(controlBg)
+                        .background(colors.surfaceCard)
                         .clickable { onToggleTheme?.invoke() },
                     contentAlignment = Alignment.Center
                 ) {

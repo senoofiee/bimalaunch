@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.ren42377.bimalaunch.data.model.AppLanguage
+import com.ren42377.bimalaunch.data.model.AppThemeMode
 import com.ren42377.bimalaunch.data.model.SchoolPortal
 import com.ren42377.bimalaunch.data.repository.PortalRepository
 import com.ren42377.bimalaunch.data.repository.SettingsRepository
@@ -19,7 +20,7 @@ import kotlinx.coroutines.launch
 data class MainUiState(
     val isLoaded: Boolean = false,
     val hasCompletedOnboarding: Boolean = false,
-    val isDarkTheme: Boolean = false,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val language: AppLanguage = AppLanguage.ID,
     val portals: List<SchoolPortal> = emptyList(),
     val selectedPortalId: String? = null
@@ -43,7 +44,7 @@ class MainViewModel(
         MainUiState(
             isLoaded = true,
             hasCompletedOnboarding = settings.hasCompletedOnboarding,
-            isDarkTheme = settings.isDarkTheme,
+            themeMode = settings.themeMode,
             language = settings.language,
             portals = portals,
             selectedPortalId = settings.selectedPortalId
@@ -60,10 +61,26 @@ class MainViewModel(
         }
     }
 
-    fun toggleTheme() {
-        val next = !uiState.value.isDarkTheme
+    /**
+     * Toggles between light and dark, returning to [AppThemeMode.SYSTEM] when the target
+     * matches the current system theme so adaptive behavior stays intact.
+     */
+    fun toggleTheme(systemIsDark: Boolean) {
+        val currentEffectiveDark = uiState.value.themeMode.resolveDarkTheme(systemIsDark)
+        val nextDark = !currentEffectiveDark
+        val nextMode = when {
+            nextDark == systemIsDark -> AppThemeMode.SYSTEM
+            nextDark -> AppThemeMode.DARK
+            else -> AppThemeMode.LIGHT
+        }
         viewModelScope.launch {
-            settingsRepository.setDarkTheme(next)
+            settingsRepository.setThemeMode(nextMode)
+        }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch {
+            settingsRepository.setThemeMode(mode)
         }
     }
 

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -27,9 +26,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
-import com.ren42377.bimalaunch.ui.theme.BimaTheme
+import com.ren42377.bimalaunch.ui.theme.DarkBimaColors
+import com.ren42377.bimalaunch.ui.theme.LightBimaColors
+import com.ren42377.bimalaunch.ui.theme.LocalBimaThemeFraction
+import com.ren42377.bimalaunch.ui.theme.fastLerpColor
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -200,7 +201,8 @@ fun DecorativeBackground(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val colorsState = rememberUpdatedState(BimaTheme.colors)
+    // Reading themeFraction only inside onDrawBehind keeps background transitions zero-recomposition.
+    val themeFraction = LocalBimaThemeFraction.current
     val transition = rememberInfiniteTransition(label = "decorativeBackground")
 
     // Blobs and rings use constant linear rotation so cycles flow continuously without pausing.
@@ -268,12 +270,26 @@ fun DecorativeBackground(
                     val paths = buildBackgroundPaths(unit)
 
                     onDrawBehind {
-                        val colors = colorsState.value
-                        val backgroundColor = colors.background
-                        val blobColor = lerp(colors.backgroundBlob, colors.textPrimary, 0.015f)
-                        val ringColor = lerp(colors.backgroundBlob, colors.textPrimary, 0.028f)
-                        val dotColor = colors.textPrimary.copy(alpha = 0.09f)
-                        val sparkleColor = colors.textPrimary.copy(alpha = 0.24f)
+                        val t = themeFraction.value
+                        val backgroundColor = fastLerpColor(
+                            LightBimaColors.background,
+                            DarkBimaColors.background,
+                            t
+                        )
+                        val baseBlob = fastLerpColor(
+                            LightBimaColors.backgroundBlob,
+                            DarkBimaColors.backgroundBlob,
+                            t
+                        )
+                        val textPrimary = fastLerpColor(
+                            LightBimaColors.textPrimary,
+                            DarkBimaColors.textPrimary,
+                            t
+                        )
+                        val blobColor = fastLerpColor(baseBlob, textPrimary, 0.015f)
+                        val ringColor = fastLerpColor(baseBlob, textPrimary, 0.028f)
+                        val dotColor = textPrimary.copy(alpha = 0.09f)
+                        val sparkleColor = textPrimary.copy(alpha = 0.24f)
 
                         drawRect(color = backgroundColor)
 

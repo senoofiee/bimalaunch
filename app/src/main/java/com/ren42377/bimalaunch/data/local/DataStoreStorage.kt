@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.ren42377.bimalaunch.data.model.AppLanguage
 import com.ren42377.bimalaunch.data.model.AppSettings
+import com.ren42377.bimalaunch.data.model.AppThemeMode
 import com.ren42377.bimalaunch.data.model.SchoolPortal
 import com.ren42377.bimalaunch.data.repository.PortalRepository
 import com.ren42377.bimalaunch.data.repository.SettingsRepository
@@ -33,6 +34,7 @@ class DataStoreStorage(context: Context) : PortalRepository, SettingsRepository 
         val SELECTED_PORTAL_ID = stringPreferencesKey("selected_portal_id")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val DARK_THEME = booleanPreferencesKey("dark_theme")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
         val LANGUAGE = stringPreferencesKey("language")
     }
 
@@ -41,9 +43,17 @@ class DataStoreStorage(context: Context) : PortalRepository, SettingsRepository 
     }
 
     override val settings: Flow<AppSettings> = dataStore.data.map { prefs ->
+        val rawThemeMode = prefs[Keys.THEME_MODE]
+        val themeMode = when {
+            rawThemeMode != null -> AppThemeMode.fromCode(rawThemeMode)
+            prefs.contains(Keys.DARK_THEME) -> {
+                if (prefs[Keys.DARK_THEME] == true) AppThemeMode.DARK else AppThemeMode.LIGHT
+            }
+            else -> AppThemeMode.SYSTEM
+        }
         AppSettings(
             hasCompletedOnboarding = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
-            isDarkTheme = prefs[Keys.DARK_THEME] ?: false,
+            themeMode = themeMode,
             language = AppLanguage.fromCode(prefs[Keys.LANGUAGE]),
             selectedPortalId = prefs[Keys.SELECTED_PORTAL_ID]
         )
@@ -106,9 +116,10 @@ class DataStoreStorage(context: Context) : PortalRepository, SettingsRepository 
         }
     }
 
-    override suspend fun setDarkTheme(isDark: Boolean) {
+    override suspend fun setThemeMode(mode: AppThemeMode) {
         dataStore.edit { prefs ->
-            prefs[Keys.DARK_THEME] = isDark
+            prefs[Keys.THEME_MODE] = mode.code
+            prefs.remove(Keys.DARK_THEME)
         }
     }
 
