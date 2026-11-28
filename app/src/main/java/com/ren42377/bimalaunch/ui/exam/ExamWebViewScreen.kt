@@ -131,7 +131,7 @@ fun ExamWebViewScreen(
                     }
 
                     if (appSignatureShimScript != null &&
-                        WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_JAVASCRIPT)
+                        WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
                     ) {
                         WebViewCompat.addDocumentStartJavaScript(
                             this,
