@@ -51,7 +51,13 @@ fun AddSchoolDialog(
     strings: AppStrings,
     editingPortal: SchoolPortal?,
     onDismiss: () -> Unit,
-    onSave: (name: String, url: String, customUserAgent: String, examKey: String) -> Unit
+    onSave: (
+        name: String,
+        url: String,
+        customUserAgent: String,
+        examKey: String,
+        customAppSignature: String
+    ) -> Unit
 ) {
     val colors = BimaTheme.colors
 
@@ -61,6 +67,9 @@ fun AddSchoolDialog(
         mutableStateOf(editingPortal?.customUserAgent ?: "")
     }
     var examKey by remember(editingPortal) { mutableStateOf(editingPortal?.examKey ?: "") }
+    var customAppSignature by remember(editingPortal) {
+        mutableStateOf(editingPortal?.customAppSignature ?: "")
+    }
 
     var nameError by remember { mutableStateOf<String?>(null) }
     var urlError by remember { mutableStateOf<String?>(null) }
@@ -210,6 +219,28 @@ fun AddSchoolDialog(
                     singleLine = true,
                     shape = RoundedCornerShape(BimaMotion.RadiusMd),
                     colors = fieldColors,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = customAppSignature,
+                    onValueChange = { customAppSignature = it },
+                    label = { Text(strings.fieldCustomAppSignature) },
+                    placeholder = { Text(strings.placeholderCustomAppSignature) },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_akar_shield),
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(BimaMotion.RadiusMd),
+                    colors = fieldColors,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -255,7 +286,8 @@ fun AddSchoolDialog(
                                     trimmedName,
                                     trimmedUrl,
                                     customUserAgent.trim(),
-                                    examKey.trim()
+                                    examKey.trim(),
+                                    customAppSignature.trim()
                                 )
                             }
                         },

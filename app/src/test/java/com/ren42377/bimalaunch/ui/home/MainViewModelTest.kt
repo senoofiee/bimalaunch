@@ -67,7 +67,8 @@ class MainViewModelTest {
             name = "Sekolah Contoh",
             url = "cbt-contoh.sch.id",
             customUserAgent = "",
-            examKey = ""
+            examKey = "",
+            customAppSignature = ""
         )
         advanceUntilIdle()
 
@@ -78,6 +79,7 @@ class MainViewModelTest {
         assertEquals("https://cbt-contoh.sch.id", portal.url)
         assertEquals("", portal.customUserAgent)
         assertEquals("", portal.examKey)
+        assertEquals("", portal.customAppSignature)
 
         viewModel.deletePortal(portal.id)
         advanceUntilIdle()
@@ -117,14 +119,16 @@ class MainViewModelTest {
             name: String,
             url: String,
             customUserAgent: String,
-            examKey: String
+            examKey: String,
+            customAppSignature: String
         ): SchoolPortal {
             val portal = SchoolPortal(
                 id = "portal-${++counter}",
                 name = name.trim(),
                 url = UrlSanitizer.normalizeBaseUrl(url),
                 customUserAgent = customUserAgent.trim(),
-                examKey = examKey.trim()
+                examKey = examKey.trim(),
+                customAppSignature = customAppSignature.trim()
             )
             portalsFlow.value = portalsFlow.value + portal
             settingsFlow.value = settingsFlow.value.copy(selectedPortalId = portal.id)

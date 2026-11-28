@@ -53,14 +53,16 @@ class DataStoreStorage(context: Context) : PortalRepository, SettingsRepository 
         name: String,
         url: String,
         customUserAgent: String,
-        examKey: String
+        examKey: String,
+        customAppSignature: String
     ): SchoolPortal {
         val portal = SchoolPortal(
             id = UUID.randomUUID().toString(),
             name = name.trim(),
             url = UrlSanitizer.normalizeBaseUrl(url),
             customUserAgent = customUserAgent.trim(),
-            examKey = examKey.trim()
+            examKey = examKey.trim(),
+            customAppSignature = customAppSignature.trim()
         )
         dataStore.edit { prefs ->
             val current = PortalJsonCodec.decode(prefs[Keys.PORTALS_JSON]).toMutableList()
@@ -76,7 +78,8 @@ class DataStoreStorage(context: Context) : PortalRepository, SettingsRepository 
             name = portal.name.trim(),
             url = UrlSanitizer.normalizeBaseUrl(portal.url),
             customUserAgent = portal.customUserAgent.trim(),
-            examKey = portal.examKey.trim()
+            examKey = portal.examKey.trim(),
+            customAppSignature = portal.customAppSignature.trim()
         )
         dataStore.edit { prefs ->
             val current = PortalJsonCodec.decode(prefs[Keys.PORTALS_JSON]).map { existing ->

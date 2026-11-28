@@ -89,7 +89,8 @@ class MainViewModel(
         name: String,
         url: String,
         customUserAgent: String,
-        examKey: String
+        examKey: String,
+        customAppSignature: String
     ) {
         viewModelScope.launch {
             if (editingPortalId == null) {
@@ -97,7 +98,8 @@ class MainViewModel(
                     name = name,
                     url = url,
                     customUserAgent = customUserAgent,
-                    examKey = examKey
+                    examKey = examKey,
+                    customAppSignature = customAppSignature
                 )
             } else {
                 portalRepository.updatePortal(
@@ -106,7 +108,8 @@ class MainViewModel(
                         name = name,
                         url = url,
                         customUserAgent = customUserAgent,
-                        examKey = examKey
+                        examKey = examKey,
+                        customAppSignature = customAppSignature
                     )
                 )
             }

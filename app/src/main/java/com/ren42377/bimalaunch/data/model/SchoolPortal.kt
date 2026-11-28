@@ -8,5 +8,6 @@ data class SchoolPortal(
     val name: String,
     val url: String,
     val customUserAgent: String = "",
-    val examKey: String = ""
+    val examKey: String = "",
+    val customAppSignature: String = ""
 )

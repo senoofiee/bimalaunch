@@ -45,14 +45,17 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.ren42377.bimalaunch.R
 import com.ren42377.bimalaunch.bridge.WebAppInterface
 import com.ren42377.bimalaunch.ui.strings.AppStrings
 import com.ren42377.bimalaunch.ui.theme.BimaTheme
+import org.json.JSONObject
 
 /**
- * Fullscreen CBT exam WebView screen with JSBridge integration, a progress indicator,
- * offline fallback view, and back-exit confirmation.
+ * Fullscreen CBT exam WebView screen with JSBridge integration, custom User-Agent and
+ * AppSignature support (including Cordova AppSignature shim), progress bar, and error fallback.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -60,6 +63,7 @@ fun ExamWebViewScreen(
     activity: ComponentActivity,
     launchUrl: String,
     customUserAgent: String,
+    customAppSignature: String,
     strings: AppStrings,
     onWebViewCreated: (WebView) -> Unit,
     onExitExam: () -> Unit
@@ -69,6 +73,29 @@ fun ExamWebViewScreen(
     var loadProgress by remember { mutableIntStateOf(0) }
     var hasMainFrameError by remember { mutableStateOf(false) }
     var showExitDialog by remember { mutableStateOf(false) }
+
+    val trimmedAppSignature = customAppSignature.trim()
+    val appSignatureShimScript = remember(trimmedAppSignature) {
+        if (trimmedAppSignature.isEmpty()) {
+            null
+        } else {
+            val quotedSig = JSONObject.quote(trimmedAppSignature)
+            """
+            (function() {
+                var sig = $quotedSig;
+                window.cordova = window.cordova || {};
+                window.cordova.plugins = window.cordova.plugins || {};
+                window.cordova.plugins.AppSignature = {
+                    getAppSignature: function(successCallback) {
+                        if (typeof successCallback === "function") {
+                            successCallback(sig);
+                        }
+                    }
+                };
+            })();
+            """.trimIndent()
+        }
+    }
 
     BackHandler {
         val currentWebView = webViewRef
@@ -94,8 +121,25 @@ fun ExamWebViewScreen(
                     settings.loadWithOverviewMode = true
                     val trimmedUa = customUserAgent.trim()
                     if (trimmedUa.isNotEmpty()) {
-                        settings.userAgentString = "${settings.userAgentString} $trimmedUa"
+                        settings.userAgentString = if (
+                            trimmedUa.startsWith("Mozilla/", ignoreCase = true)
+                        ) {
+                            trimmedUa
+                        } else {
+                            "${settings.userAgentString} $trimmedUa"
+                        }
                     }
+
+                    if (appSignatureShimScript != null &&
+                        WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_JAVASCRIPT)
+                    ) {
+                        WebViewCompat.addDocumentStartJavaScript(
+                            this,
+                            appSignatureShimScript,
+                            setOf("*")
+                        )
+                    }
+
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(
                             view: WebView?,
@@ -103,6 +147,9 @@ fun ExamWebViewScreen(
                             favicon: android.graphics.Bitmap?
                         ) {
                             hasMainFrameError = false
+                            if (appSignatureShimScript != null) {
+                                view?.evaluateJavascript(appSignatureShimScript, null)
+                            }
                         }
 
                         override fun onReceivedError(
@@ -120,7 +167,13 @@ fun ExamWebViewScreen(
                             loadProgress = newProgress
                         }
                     }
-                    addJavascriptInterface(WebAppInterface(activity), "JSBridge")
+                    addJavascriptInterface(
+                        WebAppInterface(
+                            activity = activity,
+                            customAppSignature = trimmedAppSignature
+                        ),
+                        "JSBridge"
+                    )
                     loadUrl(launchUrl)
                     webViewRef = this
                     onWebViewCreated(this)

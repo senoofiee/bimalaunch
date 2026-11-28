@@ -26,7 +26,7 @@ class UrlSanitizerTest {
     }
 
     @Test
-    fun buildsLaunchUrlWithOptionalExamKeyWithoutDefault() {
+    fun buildsLaunchUrlWithOptionalExamKeyBeforeFragment() {
         assertEquals(
             "https://cbt-sekolah.sch.id",
             UrlSanitizer.buildExamLaunchUrl("cbt-sekolah.sch.id", "")
@@ -36,12 +36,19 @@ class UrlSanitizerTest {
             UrlSanitizer.buildExamLaunchUrl("cbt-sekolah.sch.id", "12345")
         )
         assertEquals(
-            "https://cbt.my.id/?w=sekolah.sch.id&examkey=abc+def",
-            UrlSanitizer.buildExamLaunchUrl("https://cbt.my.id/?w=sekolah.sch.id", "abc def")
+            "https://cbt-sekolah.sch.id/?examkey=12345#/login",
+            UrlSanitizer.buildExamLaunchUrl("https://cbt-sekolah.sch.id/#/login", "12345")
         )
         assertEquals(
-            "https://cbt.my.id/?examkey=existing",
-            UrlSanitizer.buildExamLaunchUrl("https://cbt.my.id/?examkey=existing", "ignored")
+            "https://cbt.my.id/?w=sekolah.sch.id&examkey=abc+def#/konfirmasi",
+            UrlSanitizer.buildExamLaunchUrl(
+                "https://cbt.my.id/?w=sekolah.sch.id#/konfirmasi",
+                "abc def"
+            )
+        )
+        assertEquals(
+            "https://cbt.my.id/?examkey=existing#/login",
+            UrlSanitizer.buildExamLaunchUrl("https://cbt.my.id/?examkey=existing#/login", "ignored")
         )
     }
 

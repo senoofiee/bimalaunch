@@ -49,7 +49,7 @@ object UrlSanitizer {
 
     /**
      * Builds the final launch URL for [ExamActivity], appending the examkey query parameter
-     * only when [examKey] is non-blank and not already present in the base URL.
+     * before any URL fragment (#...) only when [examKey] is non-blank and not already present.
      */
     fun buildExamLaunchUrl(baseUrl: String, examKey: String): String {
         val normalized = normalizeBaseUrl(baseUrl)
@@ -66,14 +66,25 @@ object UrlSanitizer {
         val hasExamKey = existingQuery
             ?.split("&")
             ?.any { param ->
-                param.substringBefore("=").equals("examkey", ignoreCase = true)
+                val parts = param.split("=", limit = 2)
+                parts[0].equals("examkey", ignoreCase = true) &&
+                    parts.getOrNull(1)?.isNotBlank() == true
             } == true
         if (hasExamKey) {
             return normalized
         }
+
+        val hashIndex = normalized.indexOf('#')
+        val withoutFragment = if (hashIndex >= 0) normalized.substring(0, hashIndex) else normalized
+        val fragmentSuffix = if (hashIndex >= 0) normalized.substring(hashIndex) else ""
+
         val encodedKey = URLEncoder.encode(trimmedKey, Charsets.UTF_8.name())
-        val separator = if (existingQuery.isNullOrEmpty()) "?" else "&"
-        return "$normalized${separator}examkey=$encodedKey"
+        val separator = when {
+            existingQuery.isNullOrEmpty() && !withoutFragment.endsWith("?") -> "?"
+            withoutFragment.endsWith("?") || withoutFragment.endsWith("&") -> ""
+            else -> "&"
+        }
+        return "$withoutFragment${separator}examkey=$encodedKey$fragmentSuffix"
     }
 
     /**

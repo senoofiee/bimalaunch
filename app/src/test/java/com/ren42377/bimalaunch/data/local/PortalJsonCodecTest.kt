@@ -22,14 +22,16 @@ class PortalJsonCodecTest {
                 name = "Sekolah A",
                 url = "https://cbt-a.sch.id",
                 customUserAgent = "",
-                examKey = ""
+                examKey = "",
+                customAppSignature = ""
             ),
             SchoolPortal(
                 id = "2",
                 name = "Sekolah B",
                 url = "https://cbt-b.sch.id",
                 customUserAgent = "custom-ua",
-                examKey = "secret123"
+                examKey = "secret123",
+                customAppSignature = "abc123signature"
             )
         )
 

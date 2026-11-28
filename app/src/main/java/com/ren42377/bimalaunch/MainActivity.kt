@@ -190,8 +190,15 @@ class MainActivity : ComponentActivity() {
                                     startActivity(intent)
                                 },
                                 onSelectPortal = { portalId -> viewModel.selectPortal(portalId) },
-                                onSavePortal = { editingId, name, url, customUa, examKey ->
-                                    viewModel.savePortal(editingId, name, url, customUa, examKey)
+                                onSavePortal = { editingId, name, url, customUa, examKey, customSig ->
+                                    viewModel.savePortal(
+                                        editingId,
+                                        name,
+                                        url,
+                                        customUa,
+                                        examKey,
+                                        customSig
+                                    )
                                 },
                                 onDeletePortal = { portalId -> viewModel.deletePortal(portalId) },
                                 onOpenGithub = {
@@ -238,7 +245,7 @@ private fun MainLauncherScaffold(
     onToggleTheme: () -> Unit,
     onEnterExam: (SchoolPortal) -> Unit,
     onSelectPortal: (String) -> Unit,
-    onSavePortal: (String?, String, String, String, String) -> Unit,
+    onSavePortal: (String?, String, String, String, String, String) -> Unit,
     onDeletePortal: (String) -> Unit,
     onOpenGithub: () -> Unit,
     onOpenWhatsapp: () -> Unit

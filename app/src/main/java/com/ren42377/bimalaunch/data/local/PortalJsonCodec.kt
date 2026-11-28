@@ -14,6 +14,7 @@ object PortalJsonCodec {
     private const val KEY_URL = "url"
     private const val KEY_USER_AGENT = "customUserAgent"
     private const val KEY_EXAM_KEY = "examKey"
+    private const val KEY_APP_SIGNATURE = "customAppSignature"
 
     fun encode(portals: List<SchoolPortal>): String {
         val array = JSONArray()
@@ -24,6 +25,7 @@ object PortalJsonCodec {
                 put(KEY_URL, portal.url)
                 put(KEY_USER_AGENT, portal.customUserAgent)
                 put(KEY_EXAM_KEY, portal.examKey)
+                put(KEY_APP_SIGNATURE, portal.customAppSignature)
             }
             array.put(obj)
         }
@@ -51,7 +53,8 @@ object PortalJsonCodec {
                             name = name,
                             url = url,
                             customUserAgent = obj.optString(KEY_USER_AGENT, ""),
-                            examKey = obj.optString(KEY_EXAM_KEY, "")
+                            examKey = obj.optString(KEY_EXAM_KEY, ""),
+                            customAppSignature = obj.optString(KEY_APP_SIGNATURE, "")
                         )
                     )
                 }

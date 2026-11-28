@@ -15,7 +15,8 @@ interface PortalRepository {
         name: String,
         url: String,
         customUserAgent: String,
-        examKey: String
+        examKey: String,
+        customAppSignature: String
     ): SchoolPortal
 
     suspend fun updatePortal(portal: SchoolPortal)

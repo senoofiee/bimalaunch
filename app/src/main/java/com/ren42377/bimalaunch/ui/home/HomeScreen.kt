@@ -89,7 +89,8 @@ fun HomeScreen(
         name: String,
         url: String,
         customUserAgent: String,
-        examKey: String
+        examKey: String,
+        customAppSignature: String
     ) -> Unit,
     onDeletePortal: (String) -> Unit,
     onOpenGithub: () -> Unit,
@@ -636,8 +637,15 @@ fun HomeScreen(
                 showPortalDialog = false
                 editingPortal = null
             },
-            onSave = { name, url, customUserAgent, examKey ->
-                onSavePortal(editingPortal?.id, name, url, customUserAgent, examKey)
+            onSave = { name, url, customUserAgent, examKey, customAppSignature ->
+                onSavePortal(
+                    editingPortal?.id,
+                    name,
+                    url,
+                    customUserAgent,
+                    examKey,
+                    customAppSignature
+                )
                 showPortalDialog = false
                 editingPortal = null
             }

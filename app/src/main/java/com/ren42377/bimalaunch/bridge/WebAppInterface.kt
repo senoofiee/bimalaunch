@@ -13,8 +13,12 @@ import java.io.File
 
 /**
  * JavaScript bridge exposed to the CBT WebView under the "JSBridge" global name.
+ * Allows overriding the reported app signature hash when a portal specifies a custom value.
  */
-class WebAppInterface(private val activity: ComponentActivity) {
+class WebAppInterface(
+    private val activity: ComponentActivity,
+    private val customAppSignature: String = ""
+) {
 
     @JavascriptInterface
     fun isDevice(): Boolean {
@@ -76,6 +80,10 @@ class WebAppInterface(private val activity: ComponentActivity) {
 
     @JavascriptInterface
     fun getAppSignatureHash(): String {
+        val override = customAppSignature.trim()
+        if (override.isNotEmpty()) {
+            return override
+        }
         return try {
             val packageManager = activity.packageManager
             val packageName = activity.packageName
