@@ -3,6 +3,7 @@ package com.ren42377.bimalaunch.ui.components
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.InfiniteTransition
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.StartOffsetType
@@ -29,12 +30,13 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import com.ren42377.bimalaunch.ui.theme.BimaTheme
+import kotlin.math.PI
+import kotlin.math.sin
 
-// Standard symmetrical ease-in-out curve for ambient blobs, rings, and dot matrix.
-private val NormalRotationCurve: Easing = CubicBezierEasing(0.42f, 0.0f, 0.58f, 1.0f)
-
-// Asymmetric J-shaped curve (slow anticipation tail into a steep whip turn) for sparkles.
+// Asymmetric J-shaped curve (slow anticipation tail into a steep whip turn) for 4-point sparkles.
 private val StarJCurve: Easing = CubicBezierEasing(0.85f, 0.0f, 0.58f, 1.0f)
+
+private const val TWO_PI = (2.0 * PI).toFloat()
 
 private data class BackgroundPaths(
     val topBlobRx: Float,
@@ -44,7 +46,7 @@ private data class BackgroundPaths(
     val midRingPath: Path,
     val bottomRingPath: Path,
     val dotSpacing: Float,
-    val dotRadius: Float,
+    val baseDotRadius: Float,
     val topSparklePath: Path,
     val bottomSparklePath: Path
 )
@@ -75,30 +77,30 @@ private fun buildEccentricRingPath(
 
 private fun buildBackgroundPaths(unit: Float): BackgroundPaths {
     return BackgroundPaths(
-        topBlobRx = unit * 0.43f,
-        topBlobRy = unit * 0.39f,
-        bottomBlobRx = unit * 0.41f,
-        bottomBlobRy = unit * 0.37f,
+        topBlobRx = unit * 0.41f,
+        topBlobRy = unit * 0.37f,
+        bottomBlobRx = unit * 0.38f,
+        bottomBlobRy = unit * 0.35f,
         midRingPath = buildEccentricRingPath(
-            outerRadius = unit * 0.41f,
-            innerRadius = unit * 0.24f,
-            eccentricOffsetX = unit * 0.032f
+            outerRadius = unit * 0.42f,
+            innerRadius = unit * 0.315f,
+            eccentricOffsetX = unit * 0.026f
         ),
         bottomRingPath = buildEccentricRingPath(
             outerRadius = unit * 0.42f,
-            innerRadius = unit * 0.25f,
-            eccentricOffsetX = unit * 0.032f
+            innerRadius = unit * 0.315f,
+            eccentricOffsetX = unit * 0.026f
         ),
         dotSpacing = unit * 0.036f,
-        dotRadius = unit * 0.0085f,
-        topSparklePath = buildSparklePath(unit * 0.033f),
-        bottomSparklePath = buildSparklePath(unit * 0.030f)
+        baseDotRadius = unit * 0.0082f,
+        topSparklePath = buildSparklePath(unit * 0.032f),
+        bottomSparklePath = buildSparklePath(unit * 0.029f)
     )
 }
 
 @Composable
-private fun InfiniteTransition.rememberLoopingAngle(
-    targetDegrees: Float,
+private fun InfiniteTransition.rememberLoopingFloat(
+    targetValue: Float,
     durationMillis: Int,
     easing: Easing,
     phaseOffsetMillis: Int,
@@ -106,7 +108,7 @@ private fun InfiniteTransition.rememberLoopingAngle(
 ): State<Float> {
     return animateFloat(
         initialValue = 0f,
-        targetValue = targetDegrees,
+        targetValue = targetValue,
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = durationMillis,
@@ -158,39 +160,40 @@ private fun DrawScope.drawRotatedPath(
     }
 }
 
-private fun DrawScope.drawRotatedDotGrid(
+private fun DrawScope.drawPulsingDotGrid(
     center: Offset,
     columns: Int,
     rows: Int,
     spacing: Float,
-    dotRadius: Float,
-    angleDegrees: Float,
+    baseRadius: Float,
+    pulseProgress: Float,
     color: Color
 ) {
-    withTransform({
-        translate(left = center.x, top = center.y)
-        rotate(degrees = angleDegrees, pivot = Offset.Zero)
-    }) {
-        val startX = -((columns - 1) * spacing) * 0.5f
-        val startY = -((rows - 1) * spacing) * 0.5f
-        for (row in 0 until rows) {
-            val cy = startY + row * spacing
-            for (col in 0 until columns) {
-                val cx = startX + col * spacing
-                drawCircle(
-                    color = color,
-                    radius = dotRadius,
-                    center = Offset(cx, cy)
-                )
-            }
+    val startX = center.x - ((columns - 1) * spacing) * 0.5f
+    val startY = center.y - ((rows - 1) * spacing) * 0.5f
+    val cycleRadians = TWO_PI * pulseProgress
+
+    for (row in 0 until rows) {
+        val cy = startY + row * spacing
+        for (col in 0 until columns) {
+            val cx = startX + col * spacing
+            val dotPhase = col * 0.55f + row * 0.75f
+            val wave = 0.5f + 0.5f * sin(cycleRadians - dotPhase)
+            val radius = baseRadius * (0.56f + 0.62f * wave)
+            drawCircle(
+                color = color,
+                radius = radius,
+                center = Offset(cx, cy)
+            )
         }
     }
 }
 
 /**
- * Renders stationary geometric background elements (soft corner blobs, hollow rings,
- * dot grid, and 4-point sparkles) that rotate infinitely in place with staggered phases.
- * Sparkles use an asymmetric J-curve while all other motifs use a smooth ease-in-out curve.
+ * Renders stationary background motifs positioned with mutual clearance:
+ * - Soft corner blobs and large hollow rings rotating smoothly with linear speed
+ * - A 5x3 dot matrix whose individual dots breathe bigger and smaller in a staggered wave
+ * - Two 4-point sparkles rotating in place with an asymmetric J-curve
  */
 @Composable
 fun DecorativeBackground(
@@ -200,52 +203,53 @@ fun DecorativeBackground(
     val colorsState = rememberUpdatedState(BimaTheme.colors)
     val transition = rememberInfiniteTransition(label = "decorativeBackground")
 
-    // Symmetric angles (180 deg for ovals/5x3 grid, 360 deg for eccentric rings, 90 deg for
-    // 4-point stars) align identically at cycle boundaries so Restart loops seamlessly forever.
-    val topBlobAngle = transition.rememberLoopingAngle(
-        targetDegrees = 180f,
-        durationMillis = 11_000,
-        easing = NormalRotationCurve,
+    // Blobs and rings use constant linear rotation so cycles flow continuously without pausing.
+    val topBlobAngle = transition.rememberLoopingFloat(
+        targetValue = 180f,
+        durationMillis = 12_000,
+        easing = LinearEasing,
         phaseOffsetMillis = 0,
         label = "topBlob"
     )
-    val bottomBlobAngle = transition.rememberLoopingAngle(
-        targetDegrees = -180f,
-        durationMillis = 14_500,
-        easing = NormalRotationCurve,
-        phaseOffsetMillis = 3_200,
+    val bottomBlobAngle = transition.rememberLoopingFloat(
+        targetValue = -180f,
+        durationMillis = 15_500,
+        easing = LinearEasing,
+        phaseOffsetMillis = 3_400,
         label = "bottomBlob"
     )
-    val midRingAngle = transition.rememberLoopingAngle(
-        targetDegrees = -360f,
-        durationMillis = 10_500,
-        easing = NormalRotationCurve,
+    val midRingAngle = transition.rememberLoopingFloat(
+        targetValue = -360f,
+        durationMillis = 10_000,
+        easing = LinearEasing,
         phaseOffsetMillis = 1_800,
         label = "midRing"
     )
-    val bottomRingAngle = transition.rememberLoopingAngle(
-        targetDegrees = 360f,
+    val bottomRingAngle = transition.rememberLoopingFloat(
+        targetValue = 360f,
         durationMillis = 13_000,
-        easing = NormalRotationCurve,
-        phaseOffsetMillis = 4_900,
+        easing = LinearEasing,
+        phaseOffsetMillis = 5_100,
         label = "bottomRing"
     )
-    val dotGridAngle = transition.rememberLoopingAngle(
-        targetDegrees = 180f,
-        durationMillis = 12_000,
-        easing = NormalRotationCurve,
-        phaseOffsetMillis = 2_400,
-        label = "dotGrid"
+
+    val dotPulseProgress = transition.rememberLoopingFloat(
+        targetValue = 1f,
+        durationMillis = 2_800,
+        easing = LinearEasing,
+        phaseOffsetMillis = 0,
+        label = "dotPulse"
     )
-    val topSparkleAngle = transition.rememberLoopingAngle(
-        targetDegrees = 90f,
+
+    val topSparkleAngle = transition.rememberLoopingFloat(
+        targetValue = 90f,
         durationMillis = 2_600,
         easing = StarJCurve,
         phaseOffsetMillis = 0,
         label = "topSparkle"
     )
-    val bottomSparkleAngle = transition.rememberLoopingAngle(
-        targetDegrees = -90f,
+    val bottomSparkleAngle = transition.rememberLoopingFloat(
+        targetValue = -90f,
         durationMillis = 3_400,
         easing = StarJCurve,
         phaseOffsetMillis = 1_150,
@@ -274,7 +278,7 @@ fun DecorativeBackground(
                         drawRect(color = backgroundColor)
 
                         drawRotatedOvalBlob(
-                            center = Offset(size.width * 0.05f, size.height * 0.01f),
+                            center = Offset(size.width * 0.04f, 0f),
                             rx = paths.topBlobRx,
                             ry = paths.topBlobRy,
                             angleDegrees = topBlobAngle.value,
@@ -282,7 +286,7 @@ fun DecorativeBackground(
                         )
 
                         drawRotatedOvalBlob(
-                            center = Offset(size.width * -0.03f, size.height * 0.95f),
+                            center = Offset(size.width * -0.02f, size.height * 0.945f),
                             rx = paths.bottomBlobRx,
                             ry = paths.bottomBlobRy,
                             angleDegrees = bottomBlobAngle.value,
@@ -290,38 +294,41 @@ fun DecorativeBackground(
                         )
 
                         drawRotatedPath(
-                            center = Offset(size.width * 0.95f, size.height * 0.33f),
+                            center = Offset(size.width * 0.93f, size.height * 0.34f),
                             path = paths.midRingPath,
                             angleDegrees = midRingAngle.value,
                             color = ringColor
                         )
 
                         drawRotatedPath(
-                            center = Offset(size.width * 0.96f, size.height * 0.85f),
+                            center = Offset(size.width * 0.93f, size.height * 0.855f),
                             path = paths.bottomRingPath,
                             angleDegrees = bottomRingAngle.value,
                             color = ringColor
                         )
 
-                        drawRotatedDotGrid(
-                            center = Offset(size.width * 0.135f, size.height * 0.242f),
+                        drawPulsingDotGrid(
+                            center = Offset(
+                                x = size.width * 0.145f,
+                                y = maxOf(size.height * 0.255f, unit * 0.53f)
+                            ),
                             columns = 5,
                             rows = 3,
                             spacing = paths.dotSpacing,
-                            dotRadius = paths.dotRadius,
-                            angleDegrees = dotGridAngle.value,
+                            baseRadius = paths.baseDotRadius,
+                            pulseProgress = dotPulseProgress.value,
                             color = dotColor
                         )
 
                         drawRotatedPath(
-                            center = Offset(size.width * 0.59f, size.height * 0.232f),
+                            center = Offset(size.width * 0.50f, size.height * 0.195f),
                             path = paths.topSparklePath,
                             angleDegrees = topSparkleAngle.value,
                             color = sparkleColor
                         )
 
                         drawRotatedPath(
-                            center = Offset(size.width * 0.26f, size.height * 0.805f),
+                            center = Offset(size.width * 0.36f, size.height * 0.775f),
                             path = paths.bottomSparklePath,
                             angleDegrees = bottomSparkleAngle.value,
                             color = sparkleColor
