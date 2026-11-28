@@ -1,0 +1,247 @@
+package com.ren42377.bimalaunch
+
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import com.ren42377.bimalaunch.data.model.SchoolPortal
+import com.ren42377.bimalaunch.ui.components.BrandHeader
+import com.ren42377.bimalaunch.ui.components.DecorativeBackground
+import com.ren42377.bimalaunch.ui.components.FloatingBottomBar
+import com.ren42377.bimalaunch.ui.components.MainTab
+import com.ren42377.bimalaunch.ui.home.HomeScreen
+import com.ren42377.bimalaunch.ui.home.MainUiState
+import com.ren42377.bimalaunch.ui.home.MainViewModel
+import com.ren42377.bimalaunch.ui.onboarding.OnboardingScreen
+import com.ren42377.bimalaunch.ui.onboarding.OnboardingStep
+import com.ren42377.bimalaunch.ui.settings.SettingsScreen
+import com.ren42377.bimalaunch.ui.strings.AppStrings
+import com.ren42377.bimalaunch.ui.theme.BimaLaunchTheme
+import com.ren42377.bimalaunch.ui.theme.BimaMotion
+
+/**
+ * Primary launcher activity hosting initial setup (onboarding), home portal selection,
+ * and the settings tab. Launches [ExamActivity] as a separate activity for exam sessions.
+ */
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: MainViewModel by viewModels {
+        val container = (application as BimaLaunchApplication).container
+        MainViewModel.provideFactory(
+            portalRepository = container.portalRepository,
+            settingsRepository = container.settingsRepository
+        )
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+
+        setContent {
+            val uiState by viewModel.uiState.collectAsState()
+            val strings = AppStrings.forLanguage(uiState.language)
+            var onboardingStepIndex by rememberSaveable { mutableIntStateOf(0) }
+
+            val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission()
+            ) {
+                onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
+            }
+
+            val installPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult()
+            ) {
+                if (packageManager.canRequestPackageInstalls()) {
+                    viewModel.completeOnboarding()
+                } else {
+                    Toast.makeText(
+                        this@MainActivity,
+                        strings.onboardingInstallDeniedHint,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+
+            BimaLaunchTheme(darkTheme = uiState.isDarkTheme) {
+                if (!uiState.isLoaded) {
+                    DecorativeBackground {}
+                } else if (!uiState.hasCompletedOnboarding) {
+                    val currentStep = OnboardingStep.entries
+                        .getOrElse(onboardingStepIndex) { OnboardingStep.NOTIFICATIONS }
+
+                    OnboardingScreen(
+                        step = currentStep,
+                        strings = strings,
+                        onAllowNotificationsClick = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationPermissionLauncher.launch(
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                )
+                            } else {
+                                onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
+                            }
+                        },
+                        onAllowInstallClick = {
+                            if (packageManager.canRequestPackageInstalls()) {
+                                viewModel.completeOnboarding()
+                            } else {
+                                val intent = Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:$packageName")
+                                )
+                                try {
+                                    installPermissionLauncher.launch(intent)
+                                } catch (_: ActivityNotFoundException) {
+                                    val fallbackIntent = Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.parse("package:$packageName")
+                                    )
+                                    installPermissionLauncher.launch(fallbackIntent)
+                                }
+                            }
+                        },
+                        onSkipStepClick = {
+                            if (currentStep == OnboardingStep.NOTIFICATIONS) {
+                                onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
+                            } else {
+                                viewModel.completeOnboarding()
+                            }
+                        },
+                        onBackToPreviousStep = {
+                            onboardingStepIndex = OnboardingStep.NOTIFICATIONS.index
+                        }
+                    )
+                } else {
+                    MainLauncherScaffold(
+                        uiState = uiState,
+                        strings = strings,
+                        onToggleLanguage = { viewModel.toggleLanguage() },
+                        onToggleTheme = { viewModel.toggleTheme() },
+                        onEnterExam = { portal ->
+                            val intent = ExamActivity.createIntent(
+                                context = this@MainActivity,
+                                portal = portal,
+                                isDarkTheme = uiState.isDarkTheme,
+                                languageCode = uiState.language.code
+                            )
+                            startActivity(intent)
+                        },
+                        onSelectPortal = { portalId -> viewModel.selectPortal(portalId) },
+                        onSavePortal = { editingId, name, url, customUa, examKey ->
+                            viewModel.savePortal(editingId, name, url, customUa, examKey)
+                        },
+                        onDeletePortal = { portalId -> viewModel.deletePortal(portalId) },
+                        onOpenGithub = {
+                            openExternalUrl(GITHUB_URL, strings.linkOpenFailed)
+                        },
+                        onOpenWhatsapp = {
+                            openExternalUrl(WHATSAPP_URL, strings.linkOpenFailed)
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun openExternalUrl(url: String, errorMessage: String) {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, errorMessage, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    companion object {
+        private const val GITHUB_URL = "https://github.com/senoofiee"
+        private const val WHATSAPP_URL = "https://wa.me/6285668269648"
+    }
+}
+
+@Composable
+private fun MainLauncherScaffold(
+    uiState: MainUiState,
+    strings: AppStrings,
+    onToggleLanguage: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onEnterExam: (SchoolPortal) -> Unit,
+    onSelectPortal: (String) -> Unit,
+    onSavePortal: (String?, String, String, String, String) -> Unit,
+    onDeletePortal: (String) -> Unit,
+    onOpenGithub: () -> Unit,
+    onOpenWhatsapp: () -> Unit
+) {
+    var activeTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
+
+    DecorativeBackground {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+            ) {
+                BrandHeader(
+                    brandName = strings.brandName,
+                    showControls = true,
+                    language = uiState.language,
+                    isDarkTheme = uiState.isDarkTheme,
+                    onToggleLanguage = onToggleLanguage,
+                    onToggleTheme = onToggleTheme
+                )
+
+                Crossfade(
+                    targetState = activeTab,
+                    animationSpec = BimaMotion.baseTween(),
+                    label = "mainTabCrossfade",
+                    modifier = Modifier.weight(1f)
+                ) { tab ->
+                    when (tab) {
+                        MainTab.HOME -> HomeScreen(
+                            uiState = uiState,
+                            strings = strings,
+                            onEnterExam = onEnterExam,
+                            onSelectPortal = onSelectPortal,
+                            onSavePortal = onSavePortal,
+                            onDeletePortal = onDeletePortal,
+                            onOpenGithub = onOpenGithub,
+                            onOpenWhatsapp = onOpenWhatsapp
+                        )
+
+                        MainTab.SETTINGS -> SettingsScreen(strings = strings)
+                    }
+                }
+            }
+
+            FloatingBottomBar(
+                selectedTab = activeTab,
+                strings = strings,
+                onSelectTab = { activeTab = it },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+    }
+}

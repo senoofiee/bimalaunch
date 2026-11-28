@@ -1,0 +1,163 @@
+package com.ren42377.bimalaunch.ui.home
+
+import com.ren42377.bimalaunch.data.model.AppLanguage
+import com.ren42377.bimalaunch.data.model.AppSettings
+import com.ren42377.bimalaunch.data.model.SchoolPortal
+import com.ren42377.bimalaunch.data.repository.PortalRepository
+import com.ren42377.bimalaunch.data.repository.SettingsRepository
+import com.ren42377.bimalaunch.security.UrlSanitizer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun startsWithEmptyPortalsAndNoSelectedSchool() = runTest {
+        val repo = FakeStorage()
+        val viewModel = MainViewModel(repo, repo)
+        val job = launch { viewModel.uiState.collect() }
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.isLoaded)
+        assertTrue(state.portals.isEmpty())
+        assertNull(state.selectedPortal)
+        assertFalse(state.hasCompletedOnboarding)
+        job.cancel()
+    }
+
+    @Test
+    fun addingPortalSelectsItAndPreservesEmptyCustomFields() = runTest {
+        val repo = FakeStorage()
+        val viewModel = MainViewModel(repo, repo)
+        val job = launch { viewModel.uiState.collect() }
+        advanceUntilIdle()
+
+        viewModel.savePortal(
+            editingPortalId = null,
+            name = "Sekolah Contoh",
+            url = "cbt-contoh.sch.id",
+            customUserAgent = "",
+            examKey = ""
+        )
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(1, state.portals.size)
+        val portal = state.selectedPortal!!
+        assertEquals("Sekolah Contoh", portal.name)
+        assertEquals("https://cbt-contoh.sch.id", portal.url)
+        assertEquals("", portal.customUserAgent)
+        assertEquals("", portal.examKey)
+
+        viewModel.deletePortal(portal.id)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.portals.isEmpty())
+        assertNull(viewModel.uiState.value.selectedPortal)
+        job.cancel()
+    }
+
+    @Test
+    fun togglesLanguageThemeAndOnboarding() = runTest {
+        val repo = FakeStorage()
+        val viewModel = MainViewModel(repo, repo)
+        val job = launch { viewModel.uiState.collect() }
+        advanceUntilIdle()
+
+        viewModel.completeOnboarding()
+        viewModel.toggleTheme()
+        viewModel.toggleLanguage()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.hasCompletedOnboarding)
+        assertTrue(state.isDarkTheme)
+        assertEquals(AppLanguage.EN, state.language)
+        job.cancel()
+    }
+
+    private class FakeStorage : PortalRepository, SettingsRepository {
+        private val portalsFlow = MutableStateFlow<List<SchoolPortal>>(emptyList())
+        private val settingsFlow = MutableStateFlow(AppSettings())
+        private var counter = 0
+
+        override val portals: Flow<List<SchoolPortal>> = portalsFlow
+        override val settings: Flow<AppSettings> = settingsFlow
+
+        override suspend fun addPortal(
+            name: String,
+            url: String,
+            customUserAgent: String,
+            examKey: String
+        ): SchoolPortal {
+            val portal = SchoolPortal(
+                id = "portal-${++counter}",
+                name = name.trim(),
+                url = UrlSanitizer.normalizeBaseUrl(url),
+                customUserAgent = customUserAgent.trim(),
+                examKey = examKey.trim()
+            )
+            portalsFlow.value = portalsFlow.value + portal
+            settingsFlow.value = settingsFlow.value.copy(selectedPortalId = portal.id)
+            return portal
+        }
+
+        override suspend fun updatePortal(portal: SchoolPortal) {
+            portalsFlow.value = portalsFlow.value.map {
+                if (it.id == portal.id) portal else it
+            }
+        }
+
+        override suspend fun deletePortal(portalId: String) {
+            portalsFlow.value = portalsFlow.value.filterNot { it.id == portalId }
+            if (settingsFlow.value.selectedPortalId == portalId) {
+                settingsFlow.value = settingsFlow.value.copy(selectedPortalId = null)
+            }
+        }
+
+        override suspend fun setOnboardingCompleted(completed: Boolean) {
+            settingsFlow.value = settingsFlow.value.copy(hasCompletedOnboarding = completed)
+        }
+
+        override suspend fun setDarkTheme(isDark: Boolean) {
+            settingsFlow.value = settingsFlow.value.copy(isDarkTheme = isDark)
+        }
+
+        override suspend fun setLanguage(language: AppLanguage) {
+            settingsFlow.value = settingsFlow.value.copy(language = language)
+        }
+
+        override suspend fun setSelectedPortalId(portalId: String?) {
+            settingsFlow.value = settingsFlow.value.copy(selectedPortalId = portalId)
+        }
+    }
+}

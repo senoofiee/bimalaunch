@@ -1,0 +1,127 @@
+package com.ren42377.bimalaunch.data.local
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.ren42377.bimalaunch.data.model.AppLanguage
+import com.ren42377.bimalaunch.data.model.AppSettings
+import com.ren42377.bimalaunch.data.model.SchoolPortal
+import com.ren42377.bimalaunch.data.repository.PortalRepository
+import com.ren42377.bimalaunch.data.repository.SettingsRepository
+import com.ren42377.bimalaunch.security.UrlSanitizer
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.util.UUID
+
+private val Context.bimaLaunchDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "bimalaunch_preferences"
+)
+
+/**
+ * Jetpack DataStore backed implementation for [PortalRepository] and [SettingsRepository].
+ */
+class DataStoreStorage(context: Context) : PortalRepository, SettingsRepository {
+
+    private val dataStore = context.applicationContext.bimaLaunchDataStore
+
+    private object Keys {
+        val PORTALS_JSON = stringPreferencesKey("portals_json")
+        val SELECTED_PORTAL_ID = stringPreferencesKey("selected_portal_id")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val DARK_THEME = booleanPreferencesKey("dark_theme")
+        val LANGUAGE = stringPreferencesKey("language")
+    }
+
+    override val portals: Flow<List<SchoolPortal>> = dataStore.data.map { prefs ->
+        PortalJsonCodec.decode(prefs[Keys.PORTALS_JSON])
+    }
+
+    override val settings: Flow<AppSettings> = dataStore.data.map { prefs ->
+        AppSettings(
+            hasCompletedOnboarding = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+            isDarkTheme = prefs[Keys.DARK_THEME] ?: false,
+            language = AppLanguage.fromCode(prefs[Keys.LANGUAGE]),
+            selectedPortalId = prefs[Keys.SELECTED_PORTAL_ID]
+        )
+    }
+
+    override suspend fun addPortal(
+        name: String,
+        url: String,
+        customUserAgent: String,
+        examKey: String
+    ): SchoolPortal {
+        val portal = SchoolPortal(
+            id = UUID.randomUUID().toString(),
+            name = name.trim(),
+            url = UrlSanitizer.normalizeBaseUrl(url),
+            customUserAgent = customUserAgent.trim(),
+            examKey = examKey.trim()
+        )
+        dataStore.edit { prefs ->
+            val current = PortalJsonCodec.decode(prefs[Keys.PORTALS_JSON]).toMutableList()
+            current.add(portal)
+            prefs[Keys.PORTALS_JSON] = PortalJsonCodec.encode(current)
+            prefs[Keys.SELECTED_PORTAL_ID] = portal.id
+        }
+        return portal
+    }
+
+    override suspend fun updatePortal(portal: SchoolPortal) {
+        val sanitized = portal.copy(
+            name = portal.name.trim(),
+            url = UrlSanitizer.normalizeBaseUrl(portal.url),
+            customUserAgent = portal.customUserAgent.trim(),
+            examKey = portal.examKey.trim()
+        )
+        dataStore.edit { prefs ->
+            val current = PortalJsonCodec.decode(prefs[Keys.PORTALS_JSON]).map { existing ->
+                if (existing.id == sanitized.id) sanitized else existing
+            }
+            prefs[Keys.PORTALS_JSON] = PortalJsonCodec.encode(current)
+        }
+    }
+
+    override suspend fun deletePortal(portalId: String) {
+        dataStore.edit { prefs ->
+            val current = PortalJsonCodec.decode(prefs[Keys.PORTALS_JSON])
+                .filterNot { it.id == portalId }
+            prefs[Keys.PORTALS_JSON] = PortalJsonCodec.encode(current)
+            if (prefs[Keys.SELECTED_PORTAL_ID] == portalId) {
+                prefs.remove(Keys.SELECTED_PORTAL_ID)
+            }
+        }
+    }
+
+    override suspend fun setOnboardingCompleted(completed: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.ONBOARDING_COMPLETED] = completed
+        }
+    }
+
+    override suspend fun setDarkTheme(isDark: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.DARK_THEME] = isDark
+        }
+    }
+
+    override suspend fun setLanguage(language: AppLanguage) {
+        dataStore.edit { prefs ->
+            prefs[Keys.LANGUAGE] = language.code
+        }
+    }
+
+    override suspend fun setSelectedPortalId(portalId: String?) {
+        dataStore.edit { prefs ->
+            if (portalId.isNullOrBlank()) {
+                prefs.remove(Keys.SELECTED_PORTAL_ID)
+            } else {
+                prefs[Keys.SELECTED_PORTAL_ID] = portalId
+            }
+        }
+    }
+}

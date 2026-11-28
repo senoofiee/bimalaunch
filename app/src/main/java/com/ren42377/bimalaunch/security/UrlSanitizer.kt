@@ -1,0 +1,89 @@
+package com.ren42377.bimalaunch.security
+
+import java.net.URI
+import java.net.URLEncoder
+
+/**
+ * Normalizes user-entered Bimasoft portal URLs and applies optional examkey query parameters.
+ */
+object UrlSanitizer {
+
+    /**
+     * Normalizes a raw user-entered URL by trimming whitespace and prepending https://
+     * when no http or https scheme is explicitly supplied.
+     */
+    fun normalizeBaseUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) {
+            return ""
+        }
+        return if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
+    }
+
+    /**
+     * Returns true when [rawUrl] normalizes to a syntactically valid http or https URL with a host.
+     */
+    fun isValidWebUrl(rawUrl: String): Boolean {
+        val normalized = normalizeBaseUrl(rawUrl)
+        if (normalized.isEmpty() || normalized.any { it.isWhitespace() }) {
+            return false
+        }
+        return try {
+            val uri = URI(normalized)
+            val scheme = uri.scheme?.lowercase()
+            val host = uri.host
+            (scheme == "http" || scheme == "https") && !host.isNullOrBlank()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Builds the final launch URL for [ExamActivity], appending the examkey query parameter
+     * only when [examKey] is non-blank and not already present in the base URL.
+     */
+    fun buildExamLaunchUrl(baseUrl: String, examKey: String): String {
+        val normalized = normalizeBaseUrl(baseUrl)
+        val trimmedKey = examKey.trim()
+        if (normalized.isEmpty() || trimmedKey.isEmpty()) {
+            return normalized
+        }
+        val uri = try {
+            URI(normalized)
+        } catch (_: Exception) {
+            return normalized
+        }
+        val existingQuery = uri.rawQuery
+        val hasExamKey = existingQuery
+            ?.split("&")
+            ?.any { param ->
+                param.substringBefore("=").equals("examkey", ignoreCase = true)
+            } == true
+        if (hasExamKey) {
+            return normalized
+        }
+        val encodedKey = URLEncoder.encode(trimmedKey, Charsets.UTF_8.name())
+        val separator = if (existingQuery.isNullOrEmpty()) "?" else "&"
+        return "$normalized${separator}examkey=$encodedKey"
+    }
+
+    /**
+     * Extracts a compact host label for display inside dropdown items.
+     */
+    fun extractDisplayHost(url: String): String {
+        val normalized = normalizeBaseUrl(url)
+        return try {
+            val uri = URI(normalized)
+            val host = uri.host
+            if (!host.isNullOrBlank()) host else normalized
+        } catch (_: Exception) {
+            normalized
+        }
+    }
+}
