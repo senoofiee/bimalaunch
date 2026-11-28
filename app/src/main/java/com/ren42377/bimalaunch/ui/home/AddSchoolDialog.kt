@@ -3,6 +3,7 @@ package com.ren42377.bimalaunch.ui.home
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -76,6 +77,7 @@ private val FieldShape = RoundedCornerShape(BimaMotion.RadiusMd)
  * Uses an animated overlay instead of an OS Dialog window and lightweight BasicTextFields
  * so opening and typing remain responsive even in debug builds.
  */
+@OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun AddSchoolDialog(
     visible: Boolean,
