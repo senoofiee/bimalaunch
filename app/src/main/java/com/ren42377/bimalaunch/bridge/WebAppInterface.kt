@@ -11,7 +11,9 @@ import com.ren42377.bimalaunch.security.CryptoUtils
  *
  * Device probes and screen pinning are simulated so the exam portal keeps its session
  * alive even when the user leaves and re-enters the app:
- * - [isDevice] always reports a real device with Play Store available.
+ * - [isDevice] always reports a genuine device. Note the original bridge semantics:
+ *   it returned true when an emulator or missing Play Store was detected, so the
+ *   "clean" answer is false.
  * - [isForbidden] always reports no forbidden packages installed.
  * - [startPinningApp] / [stopPinningApp] only store a virtual pin state that
  *   [isAppPinned] reads back; no lock task is ever started on the device.
@@ -30,7 +32,7 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun isDevice(): Boolean {
-        return true
+        return false
     }
 
     @JavascriptInterface
