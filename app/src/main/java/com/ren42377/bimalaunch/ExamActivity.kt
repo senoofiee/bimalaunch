@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import com.ren42377.bimalaunch.bridge.ExamPinningState
 import com.ren42377.bimalaunch.data.model.AppLanguage
 import com.ren42377.bimalaunch.data.model.SchoolPortal
 import com.ren42377.bimalaunch.security.UrlSanitizer
@@ -22,6 +23,9 @@ class ExamActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+
+        // Every exam session starts unpinned; the portal re-pins via JSBridge when needed.
+        ExamPinningState.isPinned = false
 
         val baseUrl = intent.getStringExtra(EXTRA_PORTAL_URL).orEmpty()
         val customUserAgent = intent.getStringExtra(EXTRA_CUSTOM_USER_AGENT).orEmpty()
@@ -56,6 +60,15 @@ class ExamActivity : ComponentActivity() {
                     }
                 )
             }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Re-apply the immersive fullscreen state when the window regains focus
+        // (for example after switching apps) so fullscreen persists while pinned.
+        if (hasFocus) {
+            ExamPinningState.applyImmersiveMode(this)
         }
     }
 

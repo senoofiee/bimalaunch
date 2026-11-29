@@ -15,20 +15,14 @@ import com.ren42377.bimalaunch.security.CryptoUtils
  *   it returned true when an emulator or missing Play Store was detected, so the
  *   "clean" answer is false.
  * - [isForbidden] always reports no forbidden packages installed.
- * - [startPinningApp] / [stopPinningApp] only store a virtual pin state that
- *   [isAppPinned] reads back; no lock task is ever started on the device.
+ * - [startPinningApp] / [stopPinningApp] toggle the virtual pin state read back by
+ *   [isAppPinned], and also switch the exam screen between immersive fullscreen and
+ *   normal system bars. No real lock task is engaged.
  */
 class WebAppInterface(
     private val activity: ComponentActivity,
     private val customAppSignature: String = ""
 ) {
-
-    /**
-     * Virtual pin state kept on behalf of the portal. Starts unpinned and only changes
-     * through the portal's own [startPinningApp] / [stopPinningApp] calls.
-     */
-    @Volatile
-    private var virtualPinnedState: Boolean = false
 
     @JavascriptInterface
     fun isDevice(): Boolean {
@@ -42,19 +36,25 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun isAppPinned(): Boolean {
-        return virtualPinnedState
+        return ExamPinningState.isPinned
     }
 
     @JavascriptInterface
     fun startPinningApp() {
-        // Simulated pinning: remember the portal's request without engaging the real
-        // lock task, so the user can freely leave and re-enter the app.
-        virtualPinnedState = true
+        // Simulated pinning: remember the portal's request and enter immersive
+        // fullscreen, but never engage the real lock task.
+        ExamPinningState.isPinned = true
+        activity.runOnUiThread {
+            ExamPinningState.applyImmersiveMode(activity)
+        }
     }
 
     @JavascriptInterface
     fun stopPinningApp() {
-        virtualPinnedState = false
+        ExamPinningState.isPinned = false
+        activity.runOnUiThread {
+            ExamPinningState.applyImmersiveMode(activity)
+        }
     }
 
     @JavascriptInterface
