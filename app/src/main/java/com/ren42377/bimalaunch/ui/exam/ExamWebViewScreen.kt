@@ -184,7 +184,8 @@ fun ExamWebViewScreen(
                     addJavascriptInterface(
                         WebAppInterface(
                             activity = activity,
-                            customAppSignature = trimmedAppSignature
+                            customAppSignature = trimmedAppSignature,
+                            safeMode = safeMode
                         ),
                         "JSBridge"
                     )

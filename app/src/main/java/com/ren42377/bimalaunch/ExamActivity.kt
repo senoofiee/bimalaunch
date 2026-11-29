@@ -25,7 +25,7 @@ class ExamActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         // Every exam session starts unpinned; the portal re-pins via JSBridge when needed.
-        ExamPinningState.isPinned = false
+        ExamPinningState.reset()
 
         val baseUrl = intent.getStringExtra(EXTRA_PORTAL_URL).orEmpty()
         val customUserAgent = intent.getStringExtra(EXTRA_CUSTOM_USER_AGENT).orEmpty()

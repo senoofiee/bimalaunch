@@ -9,19 +9,24 @@ import com.ren42377.bimalaunch.security.CryptoUtils
 /**
  * JavaScript bridge exposed to the CBT WebView under the "JSBridge" global name.
  *
- * Device probes and screen pinning are simulated so the exam portal keeps its session
- * alive even when the user leaves and re-enters the app:
+ * Device probes are simulated so the exam portal keeps trusting the device:
  * - [isDevice] always reports a genuine device. Note the original bridge semantics:
  *   it returned true when an emulator or missing Play Store was detected, so the
  *   "clean" answer is false.
  * - [isForbidden] always reports no forbidden packages installed.
- * - [startPinningApp] / [stopPinningApp] toggle the virtual pin state read back by
- *   [isAppPinned], and also switch the exam screen between immersive fullscreen and
- *   normal system bars. No real lock task is engaged.
+ *
+ * Pinning behavior depends on the Safe Mode setting:
+ * - Safe Mode off (default): [startPinningApp] / [stopPinningApp] only store a virtual
+ *   pin flag read back by [isAppPinned]; the exam screen toggles immersive fullscreen
+ *   and no lock task is engaged.
+ * - Safe Mode on: pinning works for real — [startPinningApp] engages a genuine lock
+ *   task (screen pinning) and [stopPinningApp] releases it, with [isAppPinned]
+ *   reflecting the real state.
  */
 class WebAppInterface(
     private val activity: ComponentActivity,
-    private val customAppSignature: String = ""
+    private val customAppSignature: String = "",
+    private val safeMode: Boolean = false
 ) {
 
     @JavascriptInterface
@@ -36,25 +41,17 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun isAppPinned(): Boolean {
-        return ExamPinningState.isPinned
+        return ExamPinningState.isAppPinnedFor(safeMode)
     }
 
     @JavascriptInterface
     fun startPinningApp() {
-        // Simulated pinning: remember the portal's request and enter immersive
-        // fullscreen, but never engage the real lock task.
-        ExamPinningState.isPinned = true
-        activity.runOnUiThread {
-            ExamPinningState.applyImmersiveMode(activity)
-        }
+        ExamPinningState.pin(activity, safeMode)
     }
 
     @JavascriptInterface
     fun stopPinningApp() {
-        ExamPinningState.isPinned = false
-        activity.runOnUiThread {
-            ExamPinningState.applyImmersiveMode(activity)
-        }
+        ExamPinningState.unpin(activity, safeMode)
     }
 
     @JavascriptInterface
