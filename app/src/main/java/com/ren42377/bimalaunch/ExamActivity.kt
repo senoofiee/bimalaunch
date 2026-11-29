@@ -33,6 +33,7 @@ class ExamActivity : ComponentActivity() {
         val customAppSignature = intent.getStringExtra(EXTRA_CUSTOM_APP_SIGNATURE).orEmpty()
         val isDarkTheme = intent.getBooleanExtra(EXTRA_DARK_THEME, false)
         val language = AppLanguage.fromCode(intent.getStringExtra(EXTRA_LANGUAGE_CODE))
+        val safeMode = intent.getBooleanExtra(EXTRA_SAFE_MODE, false)
 
         val launchUrl = UrlSanitizer.buildExamLaunchUrl(baseUrl, examKey)
         if (launchUrl.isBlank()) {
@@ -49,6 +50,7 @@ class ExamActivity : ComponentActivity() {
                     launchUrl = launchUrl,
                     customUserAgent = customUserAgent,
                     customAppSignature = customAppSignature,
+                    safeMode = safeMode,
                     strings = strings,
                     onWebViewCreated = { },
                     onExitExam = {
@@ -79,12 +81,14 @@ class ExamActivity : ComponentActivity() {
         private const val EXTRA_CUSTOM_APP_SIGNATURE = "extra_custom_app_signature"
         private const val EXTRA_DARK_THEME = "extra_dark_theme"
         private const val EXTRA_LANGUAGE_CODE = "extra_language_code"
+        private const val EXTRA_SAFE_MODE = "extra_safe_mode"
 
         fun createIntent(
             context: Context,
             portal: SchoolPortal,
             isDarkTheme: Boolean,
-            languageCode: String
+            languageCode: String,
+            safeMode: Boolean
         ): Intent {
             return Intent(context, ExamActivity::class.java).apply {
                 putExtra(EXTRA_PORTAL_URL, portal.url)
@@ -93,6 +97,7 @@ class ExamActivity : ComponentActivity() {
                 putExtra(EXTRA_CUSTOM_APP_SIGNATURE, portal.customAppSignature)
                 putExtra(EXTRA_DARK_THEME, isDarkTheme)
                 putExtra(EXTRA_LANGUAGE_CODE, languageCode)
+                putExtra(EXTRA_SAFE_MODE, safeMode)
             }
         }
     }
