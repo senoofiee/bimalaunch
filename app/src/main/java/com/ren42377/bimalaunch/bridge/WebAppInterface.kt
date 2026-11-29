@@ -1,81 +1,58 @@
 package com.ren42377.bimalaunch.bridge
 
-import android.app.ActivityManager
-import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import android.telephony.TelephonyManager
 import android.webkit.JavascriptInterface
 import androidx.activity.ComponentActivity
 import com.ren42377.bimalaunch.security.CryptoUtils
-import com.ren42377.bimalaunch.security.DeviceCheckUtils
-import java.io.File
 
 /**
  * JavaScript bridge exposed to the CBT WebView under the "JSBridge" global name.
- * Allows overriding the reported app signature hash when a portal specifies a custom value.
+ *
+ * Device probes and screen pinning are simulated so the exam portal keeps its session
+ * alive even when the user leaves and re-enters the app:
+ * - [isDevice] always reports a real device with Play Store available.
+ * - [isForbidden] always reports no forbidden packages installed.
+ * - [startPinningApp] / [stopPinningApp] only store a virtual pin state that
+ *   [isAppPinned] reads back; no lock task is ever started on the device.
  */
 class WebAppInterface(
     private val activity: ComponentActivity,
     private val customAppSignature: String = ""
 ) {
 
+    /**
+     * Virtual pin state kept on behalf of the portal. Starts unpinned and only changes
+     * through the portal's own [startPinningApp] / [stopPinningApp] calls.
+     */
+    @Volatile
+    private var virtualPinnedState: Boolean = false
+
     @JavascriptInterface
     fun isDevice(): Boolean {
-        val telephonyManager =
-            activity.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
-        val networkOperatorName = telephonyManager.networkOperatorName
-        val hasPlayStore = isPackageInstalled(DeviceCheckUtils.PLAY_STORE_PACKAGE)
-
-        return DeviceCheckUtils.isEmulatorOrMissingPlayStore(
-            fingerprint = Build.FINGERPRINT,
-            model = Build.MODEL,
-            manufacturer = Build.MANUFACTURER,
-            host = Build.HOST,
-            brand = Build.BRAND,
-            device = Build.DEVICE,
-            product = Build.PRODUCT,
-            hardware = Build.HARDWARE,
-            networkOperatorName = networkOperatorName,
-            fileExists = { path -> File(path).exists() },
-            hasPlayStore = hasPlayStore
-        )
+        return true
     }
 
     @JavascriptInterface
     fun isForbidden(): Boolean {
-        return DeviceCheckUtils.FORBIDDEN_PACKAGES.any { packageName ->
-            isPackageInstalled(packageName)
-        }
+        return false
     }
 
     @JavascriptInterface
     fun isAppPinned(): Boolean {
-        val activityManager =
-            activity.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        return activityManager.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_PINNED
+        return virtualPinnedState
     }
 
     @JavascriptInterface
     fun startPinningApp() {
-        activity.runOnUiThread {
-            try {
-                activity.startLockTask()
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
+        // Simulated pinning: remember the portal's request without engaging the real
+        // lock task, so the user can freely leave and re-enter the app.
+        virtualPinnedState = true
     }
 
     @JavascriptInterface
     fun stopPinningApp() {
-        activity.runOnUiThread {
-            try {
-                activity.stopLockTask()
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
+        virtualPinnedState = false
     }
 
     @JavascriptInterface
@@ -111,15 +88,6 @@ class WebAppInterface(
         } catch (e: Exception) {
             e.printStackTrace()
             ""
-        }
-    }
-
-    private fun isPackageInstalled(packageName: String): Boolean {
-        return try {
-            activity.packageManager.getPackageInfo(packageName, 0)
-            true
-        } catch (_: PackageManager.NameNotFoundException) {
-            false
         }
     }
 }

@@ -3,8 +3,6 @@ package com.ren42377.bimalaunch
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.view.WindowManager
-import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -16,22 +14,14 @@ import com.ren42377.bimalaunch.ui.strings.AppStrings
 import com.ren42377.bimalaunch.ui.theme.BimaLaunchTheme
 
 /**
- * Isolated second activity dedicated to running the secure CBT exam WebView with
- * FLAG_SECURE, JSBridge, custom User-Agent, custom AppSignature, and window.selesaiTest() hooks.
+ * Isolated second activity dedicated to running the CBT exam WebView with JSBridge,
+ * custom User-Agent, and custom AppSignature support.
  */
 class ExamActivity : ComponentActivity() {
-
-    private lateinit var webView: WebView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-
-        // Block screenshots and screen recording while the exam activity is active.
-        window.setFlags(
-            WindowManager.LayoutParams.FLAG_SECURE,
-            WindowManager.LayoutParams.FLAG_SECURE
-        )
 
         val baseUrl = intent.getStringExtra(EXTRA_PORTAL_URL).orEmpty()
         val customUserAgent = intent.getStringExtra(EXTRA_CUSTOM_USER_AGENT).orEmpty()
@@ -56,9 +46,7 @@ class ExamActivity : ComponentActivity() {
                     customUserAgent = customUserAgent,
                     customAppSignature = customAppSignature,
                     strings = strings,
-                    onWebViewCreated = { createdWebView ->
-                        webView = createdWebView
-                    },
+                    onWebViewCreated = { },
                     onExitExam = {
                         try {
                             stopLockTask()
@@ -68,14 +56,6 @@ class ExamActivity : ComponentActivity() {
                     }
                 )
             }
-        }
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        // Invokes window.selesaiTest() on focus changes while the exam WebView is active.
-        if (::webView.isInitialized) {
-            webView.evaluateJavascript("window.selesaiTest();") {}
         }
     }
 
