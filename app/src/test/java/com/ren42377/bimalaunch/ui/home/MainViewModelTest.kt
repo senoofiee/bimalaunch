@@ -134,6 +134,26 @@ class MainViewModelTest {
         job.cancel()
     }
 
+    @Test
+    fun safeModeDefaultsOffAndFollowsToggles() = runTest {
+        val repo = FakeStorage()
+        val viewModel = MainViewModel(repo, repo)
+        val job = launch { viewModel.uiState.collect() }
+        advanceUntilIdle()
+
+        // Safe Mode starts off so the visibility spoof is active by default.
+        assertFalse(viewModel.uiState.value.safeMode)
+
+        viewModel.setSafeMode(true)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.safeMode)
+
+        viewModel.setSafeMode(false)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.safeMode)
+        job.cancel()
+    }
+
     private class FakeStorage : PortalRepository, SettingsRepository {
         private val portalsFlow = MutableStateFlow<List<SchoolPortal>>(emptyList())
         private val settingsFlow = MutableStateFlow(AppSettings())
@@ -189,6 +209,10 @@ class MainViewModelTest {
 
         override suspend fun setSelectedPortalId(portalId: String?) {
             settingsFlow.value = settingsFlow.value.copy(selectedPortalId = portalId)
+        }
+
+        override suspend fun setSafeMode(enabled: Boolean) {
+            settingsFlow.value = settingsFlow.value.copy(safeMode = enabled)
         }
     }
 }
