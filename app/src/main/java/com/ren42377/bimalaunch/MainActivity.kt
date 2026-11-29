@@ -131,91 +131,92 @@ class MainActivity : ComponentActivity() {
                             }
 
                             RootStage.ONBOARDING -> {
-                            val currentStep = OnboardingStep.entries
-                                .getOrElse(onboardingStepIndex) { OnboardingStep.NOTIFICATIONS }
+                                val currentStep = OnboardingStep.entries
+                                    .getOrElse(onboardingStepIndex) { OnboardingStep.NOTIFICATIONS }
 
-                            OnboardingScreen(
-                                step = currentStep,
-                                strings = strings,
-                                onAllowNotificationsClick = {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        notificationPermissionLauncher.launch(
-                                            Manifest.permission.POST_NOTIFICATIONS
-                                        )
-                                    } else {
-                                        onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
-                                    }
-                                },
-                                onAllowInstallClick = {
-                                    if (packageManager.canRequestPackageInstalls()) {
-                                        viewModel.completeOnboarding()
-                                    } else {
-                                        val intent = Intent(
-                                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                            Uri.parse("package:$packageName")
-                                        )
-                                        try {
-                                            installPermissionLauncher.launch(intent)
-                                        } catch (_: ActivityNotFoundException) {
-                                            val fallbackIntent = Intent(
-                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                OnboardingScreen(
+                                    step = currentStep,
+                                    strings = strings,
+                                    onAllowNotificationsClick = {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            notificationPermissionLauncher.launch(
+                                                Manifest.permission.POST_NOTIFICATIONS
+                                            )
+                                        } else {
+                                            onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
+                                        }
+                                    },
+                                    onAllowInstallClick = {
+                                        if (packageManager.canRequestPackageInstalls()) {
+                                            viewModel.completeOnboarding()
+                                        } else {
+                                            val intent = Intent(
+                                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                                 Uri.parse("package:$packageName")
                                             )
-                                            installPermissionLauncher.launch(fallbackIntent)
+                                            try {
+                                                installPermissionLauncher.launch(intent)
+                                            } catch (_: ActivityNotFoundException) {
+                                                val fallbackIntent = Intent(
+                                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                    Uri.parse("package:$packageName")
+                                                )
+                                                installPermissionLauncher.launch(fallbackIntent)
+                                            }
                                         }
+                                    },
+                                    onSkipStepClick = {
+                                        if (currentStep == OnboardingStep.NOTIFICATIONS) {
+                                            onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
+                                        } else {
+                                            viewModel.completeOnboarding()
+                                        }
+                                    },
+                                    onBackToPreviousStep = {
+                                        onboardingStepIndex = OnboardingStep.NOTIFICATIONS.index
                                     }
-                                },
-                                onSkipStepClick = {
-                                    if (currentStep == OnboardingStep.NOTIFICATIONS) {
-                                        onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
-                                    } else {
-                                        viewModel.completeOnboarding()
-                                    }
-                                },
-                                onBackToPreviousStep = {
-                                    onboardingStepIndex = OnboardingStep.NOTIFICATIONS.index
-                                }
-                            )
-                        }
+                                )
+                            }
 
-                        RootStage.MAIN -> {
-                            MainLauncherScaffold(
-                                uiState = uiState,
-                                isDarkTheme = isDarkTheme,
-                                strings = strings,
-                                onToggleLanguage = { viewModel.toggleLanguage() },
-                                onToggleTheme = { viewModel.toggleTheme(systemIsDark) },
-                                onEnterExam = { portal ->
-                                    val intent = ExamActivity.createIntent(
-                                        context = this@MainActivity,
-                                        portal = portal,
-                                        isDarkTheme = isDarkTheme,
-                                        languageCode = uiState.language.code
-                                    )
-                                    startActivity(intent)
-                                },
-                                onSelectPortal = { portalId -> viewModel.selectPortal(portalId) },
-                                onSavePortal = { editingId, name, url, customUa, examKey, customSig ->
-                                    viewModel.savePortal(
-                                        editingId,
-                                        name,
-                                        url,
-                                        customUa,
-                                        examKey,
-                                        customSig
-                                    )
-                                },
-                                onDeletePortal = { portalId -> viewModel.deletePortal(portalId) },
-                                onOpenGithub = {
-                                    openExternalUrl(GITHUB_URL, strings.linkOpenFailed)
-                                },
-                                onOpenWhatsapp = {
-                                    openExternalUrl(WHATSAPP_URL, strings.linkOpenFailed)
-                                }
-                            )
+                            RootStage.MAIN -> {
+                                MainLauncherScaffold(
+                                    uiState = uiState,
+                                    isDarkTheme = isDarkTheme,
+                                    strings = strings,
+                                    onToggleLanguage = { viewModel.toggleLanguage() },
+                                    onToggleTheme = { viewModel.toggleTheme(systemIsDark) },
+                                    onEnterExam = { portal ->
+                                        val intent = ExamActivity.createIntent(
+                                            context = this@MainActivity,
+                                            portal = portal,
+                                            isDarkTheme = isDarkTheme,
+                                            languageCode = uiState.language.code,
+                                            safeMode = uiState.safeMode
+                                        )
+                                        startActivity(intent)
+                                    },
+                                    onSelectPortal = { portalId -> viewModel.selectPortal(portalId) },
+                                    onSavePortal = { editingId, name, url, customUa, examKey, customSig ->
+                                        viewModel.savePortal(
+                                            editingId,
+                                            name,
+                                            url,
+                                            customUa,
+                                            examKey,
+                                            customSig
+                                        )
+                                    },
+                                    onDeletePortal = { portalId -> viewModel.deletePortal(portalId) },
+                                    onOpenGithub = {
+                                        openExternalUrl(GITHUB_URL, strings.linkOpenFailed)
+                                    },
+                                    onOpenWhatsapp = {
+                                        openExternalUrl(WHATSAPP_URL, strings.linkOpenFailed)
+                                    }
+                                )
+                            }
                         }
                     }
-                }
                 }
             }
         }
@@ -326,7 +327,11 @@ private fun MainLauncherScaffold(
                         onOpenWhatsapp = onOpenWhatsapp
                     )
 
-                    MainTab.SETTINGS -> SettingsScreen(strings = strings)
+                    MainTab.SETTINGS -> SettingsScreen(
+                        strings = strings,
+                        safeMode = uiState.safeMode,
+                        onToggleSafeMode = { viewModel.setSafeMode(it) }
+                    )
                 }
             }
         }

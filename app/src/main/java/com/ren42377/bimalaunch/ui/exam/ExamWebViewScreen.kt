@@ -56,6 +56,9 @@ import org.json.JSONObject
 /**
  * Fullscreen CBT exam WebView screen with JSBridge integration, custom User-Agent and
  * AppSignature support (including Cordova AppSignature shim), progress bar, and error fallback.
+ *
+ * While Safe Mode is off, a visibility spoof script is injected so the portal always
+ * sees the user as present inside the app; while Safe Mode is on, nothing is injected.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -64,6 +67,7 @@ fun ExamWebViewScreen(
     launchUrl: String,
     customUserAgent: String,
     customAppSignature: String,
+    safeMode: Boolean,
     strings: AppStrings,
     onWebViewCreated: (WebView) -> Unit,
     onExitExam: () -> Unit
@@ -95,6 +99,16 @@ fun ExamWebViewScreen(
             })();
             """.trimIndent()
         }
+    }
+
+    val visibilitySpoofScript = remember(safeMode) {
+        if (safeMode) null else VISIBILITY_SPOOF_SCRIPT
+    }
+
+    val documentStartScript = remember(visibilitySpoofScript, appSignatureShimScript) {
+        listOfNotNull(visibilitySpoofScript, appSignatureShimScript)
+            .joinToString(separator = "\n")
+            .ifEmpty { null }
     }
 
     BackHandler {
@@ -130,12 +144,12 @@ fun ExamWebViewScreen(
                         }
                     }
 
-                    if (appSignatureShimScript != null &&
+                    if (documentStartScript != null &&
                         WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
                     ) {
                         WebViewCompat.addDocumentStartJavaScript(
                             this,
-                            appSignatureShimScript,
+                            documentStartScript,
                             setOf("*")
                         )
                     }
@@ -147,8 +161,8 @@ fun ExamWebViewScreen(
                             favicon: android.graphics.Bitmap?
                         ) {
                             hasMainFrameError = false
-                            if (appSignatureShimScript != null) {
-                                view?.evaluateJavascript(appSignatureShimScript, null)
+                            documentStartScript?.let { script ->
+                                view?.evaluateJavascript(script, null)
                             }
                         }
 
@@ -327,3 +341,77 @@ fun ExamWebViewScreen(
         )
     }
 }
+
+/**
+ * Injected only while Safe Mode is off. Makes the exam portal believe the user never
+ * leaves the app: visibility always reads "visible", focus checks always succeed, and
+ * leave-detection events (visibilitychange, blur, pagehide, freeze) are filtered before
+ * they reach portal handlers. The guard flag keeps re-injection idempotent.
+ */
+private const val VISIBILITY_SPOOF_SCRIPT =
+    """
+    (function() {
+      if (window.__bimaVisibilitySpoof) {
+        return;
+      }
+      window.__bimaVisibilitySpoof = true;
+      try {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: function() { return "visible"; }
+        });
+        Object.defineProperty(document, "webkitVisibilityState", {
+          configurable: true,
+          get: function() { return "visible"; }
+        });
+        Object.defineProperty(document, "hidden", {
+          configurable: true,
+          get: function() { return false; }
+        });
+        Object.defineProperty(document, "webkitHidden", {
+          configurable: true,
+          get: function() { return false; }
+        });
+        document.hasFocus = function() { return true; };
+
+        var filteredTypes = {
+          visibilitychange: true,
+          webkitvisibilitychange: true,
+          blur: true,
+          pagehide: true,
+          freeze: true
+        };
+        [window, document].forEach(function(target) {
+          var original = target.addEventListener;
+          target.addEventListener = function(type, listener, options) {
+            if (filteredTypes[String(type).toLowerCase()]) {
+              return;
+            }
+            return original.call(target, type, listener, options);
+          };
+        });
+
+        try {
+          Object.defineProperty(window, "onblur", {
+            configurable: true,
+            get: function() { return null; },
+            set: function() {}
+          });
+        } catch (e) {}
+        try {
+          Object.defineProperty(window, "onpagehide", {
+            configurable: true,
+            get: function() { return null; },
+            set: function() {}
+          });
+        } catch (e) {}
+        try {
+          Object.defineProperty(document, "onvisibilitychange", {
+            configurable: true,
+            get: function() { return null; },
+            set: function() {}
+          });
+        } catch (e) {}
+      } catch (e) {}
+    })();
+    """.trimIndent()
