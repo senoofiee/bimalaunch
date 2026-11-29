@@ -23,7 +23,8 @@ data class MainUiState(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val language: AppLanguage = AppLanguage.ID,
     val portals: List<SchoolPortal> = emptyList(),
-    val selectedPortalId: String? = null
+    val selectedPortalId: String? = null,
+    val safeMode: Boolean = false
 ) {
     val selectedPortal: SchoolPortal?
         get() = portals.firstOrNull { it.id == selectedPortalId }
@@ -47,7 +48,8 @@ class MainViewModel(
             themeMode = settings.themeMode,
             language = settings.language,
             portals = portals,
-            selectedPortalId = settings.selectedPortalId
+            selectedPortalId = settings.selectedPortalId,
+            safeMode = settings.safeMode
         )
     }.stateIn(
         scope = viewModelScope,
@@ -92,6 +94,12 @@ class MainViewModel(
         }
         viewModelScope.launch {
             settingsRepository.setLanguage(next)
+        }
+    }
+
+    fun setSafeMode(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setSafeMode(enabled)
         }
     }
 

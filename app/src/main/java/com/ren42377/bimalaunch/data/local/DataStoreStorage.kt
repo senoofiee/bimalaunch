@@ -36,6 +36,7 @@ class DataStoreStorage(context: Context) : PortalRepository, SettingsRepository 
         val DARK_THEME = booleanPreferencesKey("dark_theme")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val LANGUAGE = stringPreferencesKey("language")
+        val SAFE_MODE = booleanPreferencesKey("safe_mode")
     }
 
     override val portals: Flow<List<SchoolPortal>> = dataStore.data.map { prefs ->
@@ -55,7 +56,8 @@ class DataStoreStorage(context: Context) : PortalRepository, SettingsRepository 
             hasCompletedOnboarding = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             themeMode = themeMode,
             language = AppLanguage.fromCode(prefs[Keys.LANGUAGE]),
-            selectedPortalId = prefs[Keys.SELECTED_PORTAL_ID]
+            selectedPortalId = prefs[Keys.SELECTED_PORTAL_ID],
+            safeMode = prefs[Keys.SAFE_MODE] ?: false
         )
     }
 
@@ -136,6 +138,12 @@ class DataStoreStorage(context: Context) : PortalRepository, SettingsRepository 
             } else {
                 prefs[Keys.SELECTED_PORTAL_ID] = portalId
             }
+        }
+    }
+
+    override suspend fun setSafeMode(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.SAFE_MODE] = enabled
         }
     }
 }

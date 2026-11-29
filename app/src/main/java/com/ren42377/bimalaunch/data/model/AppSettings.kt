@@ -44,5 +44,6 @@ data class AppSettings(
     val hasCompletedOnboarding: Boolean = false,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val language: AppLanguage = AppLanguage.ID,
-    val selectedPortalId: String? = null
+    val selectedPortalId: String? = null,
+    val safeMode: Boolean = false
 )
