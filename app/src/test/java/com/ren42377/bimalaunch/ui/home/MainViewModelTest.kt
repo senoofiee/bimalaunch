@@ -7,6 +7,7 @@ import com.ren42377.bimalaunch.data.model.SchoolPortal
 import com.ren42377.bimalaunch.data.repository.PortalRepository
 import com.ren42377.bimalaunch.data.repository.SettingsRepository
 import com.ren42377.bimalaunch.security.UrlSanitizer
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -135,6 +137,28 @@ class MainViewModelTest {
     }
 
     @Test
+    fun importsPortalsFromJsonAndSelectsFirstImported() = runTest {
+        val repo = FakeStorage()
+        val viewModel = MainViewModel(repo, repo)
+        val job = launch { viewModel.uiState.collect() }
+        advanceUntilIdle()
+
+        var importedCount = -1
+        viewModel.importPortalsFromJson(
+            """[{"name":"SMAN 1","url":"cbt1.sch.id"},{"name":"SMAN 2","url":"https://cbt2.sch.id"}]"""
+        ) { count ->
+            importedCount = count
+        }
+        advanceUntilIdle()
+
+        assertEquals(2, importedCount)
+        assertEquals(2, viewModel.uiState.value.portals.size)
+        assertEquals("SMAN 1", viewModel.uiState.value.selectedPortal?.name)
+        assertEquals("https://cbt1.sch.id", viewModel.uiState.value.selectedPortal?.url)
+        job.cancel()
+    }
+
+    @Test
     fun safeModeDefaultsOffAndFollowsToggles() = runTest {
         val repo = FakeStorage()
         val viewModel = MainViewModel(repo, repo)
@@ -154,10 +178,33 @@ class MainViewModelTest {
         job.cancel()
     }
 
+    @Test
+    fun safeModeAppliesBeforePersistenceCompletes() = runTest {
+        val repo = FakeStorage()
+        val writeGate = CompletableDeferred<Unit>()
+        repo.safeModeWriteGate = writeGate
+        val viewModel = MainViewModel(repo, repo)
+        val job = launch { viewModel.uiState.collect() }
+        advanceUntilIdle()
+
+        viewModel.setSafeMode(true)
+        runCurrent()
+
+        // The UI reflects the toggle while the DataStore write is still pending.
+        assertTrue(viewModel.uiState.value.safeMode)
+
+        writeGate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.safeMode)
+        job.cancel()
+    }
+
     private class FakeStorage : PortalRepository, SettingsRepository {
         private val portalsFlow = MutableStateFlow<List<SchoolPortal>>(emptyList())
         private val settingsFlow = MutableStateFlow(AppSettings())
         private var counter = 0
+
+        var safeModeWriteGate: CompletableDeferred<Unit>? = null
 
         override val portals: Flow<List<SchoolPortal>> = portalsFlow
         override val settings: Flow<AppSettings> = settingsFlow
@@ -195,6 +242,20 @@ class MainViewModelTest {
             }
         }
 
+        override suspend fun importPortals(portals: List<SchoolPortal>): Int {
+            if (portals.isEmpty()) return 0
+            val imported = portals.map { portal ->
+                portal.copy(
+                    id = "portal-${++counter}",
+                    name = portal.name.trim(),
+                    url = UrlSanitizer.normalizeBaseUrl(portal.url)
+                )
+            }
+            portalsFlow.value = portalsFlow.value + imported
+            settingsFlow.value = settingsFlow.value.copy(selectedPortalId = imported.first().id)
+            return imported.size
+        }
+
         override suspend fun setOnboardingCompleted(completed: Boolean) {
             settingsFlow.value = settingsFlow.value.copy(hasCompletedOnboarding = completed)
         }
@@ -212,6 +273,8 @@ class MainViewModelTest {
         }
 
         override suspend fun setSafeMode(enabled: Boolean) {
+            safeModeWriteGate?.await()
+            safeModeWriteGate = null
             settingsFlow.value = settingsFlow.value.copy(safeMode = enabled)
         }
     }

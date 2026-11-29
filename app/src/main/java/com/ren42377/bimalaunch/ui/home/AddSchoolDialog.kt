@@ -2,13 +2,8 @@ package com.ren42377.bimalaunch.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,15 +15,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,23 +42,34 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.ren42377.bimalaunch.R
 import com.ren42377.bimalaunch.data.model.SchoolPortal
@@ -69,20 +77,21 @@ import com.ren42377.bimalaunch.security.UrlSanitizer
 import com.ren42377.bimalaunch.ui.strings.AppStrings
 import com.ren42377.bimalaunch.ui.theme.BimaMotion
 import com.ren42377.bimalaunch.ui.theme.BimaTheme
+import kotlin.math.roundToInt
 
 private val FieldShape = RoundedCornerShape(BimaMotion.RadiusMd)
 
 /**
  * In-window modal overlay for adding or editing a school Bimasoft portal.
- * Uses an animated overlay instead of an OS Dialog window and lightweight BasicTextFields
- * so opening and typing remain responsive even in debug builds.
+ * Supports morphing seamlessly from [sourceBounds] (the website picker card) into
+ * the centered modal dialog, falling back to a scale-fade entrance when null.
  */
-@OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun AddSchoolDialog(
     visible: Boolean,
     strings: AppStrings,
     editingPortal: SchoolPortal?,
+    sourceBounds: Rect? = null,
     onDismiss: () -> Unit,
     onSave: (
         name: String,
@@ -92,61 +101,79 @@ fun AddSchoolDialog(
         customAppSignature: String
     ) -> Unit
 ) {
+    var isMounted by remember { mutableStateOf(visible) }
+    var openSessionId by remember { mutableIntStateOf(0) }
+    var activeSourceBounds by remember { mutableStateOf<Rect?>(null) }
+    val morphProgress = remember { Animatable(if (visible && sourceBounds != null) 0f else 1f) }
+    val overlayAlpha = remember { Animatable(if (visible) 1f else 0f) }
+
+    LaunchedEffect(visible) {
+        if (visible) {
+            openSessionId++
+            activeSourceBounds = sourceBounds
+            isMounted = true
+            if (sourceBounds != null) {
+                overlayAlpha.snapTo(1f)
+                morphProgress.snapTo(0f)
+                morphProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = 360,
+                        easing = BimaMotion.EaseOutSnappy
+                    )
+                )
+            } else {
+                morphProgress.snapTo(1f)
+                overlayAlpha.snapTo(0f)
+                overlayAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = 200,
+                        easing = BimaMotion.EaseOutSnappy
+                    )
+                )
+            }
+        } else if (isMounted) {
+            overlayAlpha.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = 150,
+                    easing = BimaMotion.EaseOutSnappy
+                )
+            )
+            isMounted = false
+            activeSourceBounds = null
+        }
+    }
+
     BackHandler(enabled = visible) {
         onDismiss()
     }
 
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(
-            animationSpec = tween(durationMillis = 160, easing = BimaMotion.EaseOutSnappy)
-        ),
-        exit = fadeOut(
-            animationSpec = tween(durationMillis = 120, easing = BimaMotion.EaseOutSnappy)
+    if (!isMounted) {
+        return
+    }
+
+    key(editingPortal, openSessionId) {
+        AddSchoolDialogOverlay(
+            strings = strings,
+            editingPortal = editingPortal,
+            sourceBounds = activeSourceBounds,
+            morphProgressProvider = { morphProgress.value },
+            overlayAlphaProvider = { overlayAlpha.value },
+            onDismiss = onDismiss,
+            onSave = onSave
         )
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.36f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss
-                )
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(horizontal = 24.dp, vertical = 20.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier.animateEnterExit(
-                    enter = scaleIn(
-                        initialScale = 0.94f,
-                        animationSpec = tween(durationMillis = 200, easing = BimaMotion.EaseOutSnappy)
-                    ),
-                    exit = scaleOut(
-                        targetScale = 0.96f,
-                        animationSpec = tween(durationMillis = 120, easing = BimaMotion.EaseOutSnappy)
-                    )
-                )
-            ) {
-                AddSchoolDialogCard(
-                    strings = strings,
-                    editingPortal = editingPortal,
-                    onDismiss = onDismiss,
-                    onSave = onSave
-                )
-            }
-        }
     }
 }
 
 @Composable
-private fun AddSchoolDialogCard(
+private fun AddSchoolDialogOverlay(
     strings: AppStrings,
     editingPortal: SchoolPortal?,
+    sourceBounds: Rect?,
+    morphProgressProvider: () -> Float,
+    overlayAlphaProvider: () -> Float,
     onDismiss: () -> Unit,
     onSave: (
         name: String,
@@ -157,17 +184,14 @@ private fun AddSchoolDialogCard(
     ) -> Unit
 ) {
     val colors = BimaTheme.colors
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
 
-    var name by remember(editingPortal) { mutableStateOf(editingPortal?.name ?: "") }
-    var url by remember(editingPortal) { mutableStateOf(editingPortal?.url ?: "") }
-    var customUserAgent by remember(editingPortal) {
-        mutableStateOf(editingPortal?.customUserAgent ?: "")
-    }
-    var examKey by remember(editingPortal) { mutableStateOf(editingPortal?.examKey ?: "") }
-    var customAppSignature by remember(editingPortal) {
-        mutableStateOf(editingPortal?.customAppSignature ?: "")
-    }
-
+    var name by remember { mutableStateOf(editingPortal?.name ?: "") }
+    var url by remember { mutableStateOf(editingPortal?.url ?: "") }
+    var customUserAgent by remember { mutableStateOf(editingPortal?.customUserAgent ?: "") }
+    var examKey by remember { mutableStateOf(editingPortal?.examKey ?: "") }
+    var customAppSignature by remember { mutableStateOf(editingPortal?.customAppSignature ?: "") }
     var nameError by remember { mutableStateOf<String?>(null) }
     var urlError by remember { mutableStateOf<String?>(null) }
 
@@ -194,157 +218,354 @@ private fun AddSchoolDialogCard(
         }
     }
 
-    Surface(
-        shape = RoundedCornerShape(BimaMotion.RadiusLg),
-        color = colors.surfaceElevated,
-        border = BorderStroke(1.dp, colors.borderSubtle),
-        shadowElevation = 4.dp,
+    val safeInsets = WindowInsets.systemBars.union(WindowInsets.ime)
+    val leftInset = safeInsets.getLeft(density, layoutDirection)
+    val rightInset = safeInsets.getRight(density, layoutDirection)
+    val topInset = safeInsets.getTop(density)
+    val bottomInset = safeInsets.getBottom(density)
+    val hPad = with(density) { 24.dp.roundToPx() }
+    val vPad = with(density) { 20.dp.roundToPx() }
+
+    val cardContent: @Composable () -> Unit = {
+        AddSchoolDialogCardContent(
+            strings = strings,
+            isEditing = editingPortal != null,
+            name = name,
+            url = url,
+            customUserAgent = customUserAgent,
+            examKey = examKey,
+            customAppSignature = customAppSignature,
+            nameError = nameError,
+            urlError = urlError,
+            onNameChange = {
+                name = it
+                nameError = null
+            },
+            onUrlChange = {
+                url = it
+                urlError = null
+            },
+            onCustomUserAgentChange = { customUserAgent = it },
+            onExamKeyChange = { examKey = it },
+            onCustomAppSignatureChange = { customAppSignature = it },
+            onDismiss = onDismiss,
+            onSubmit = submitForm
+        )
+    }
+
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
+            .drawBehind {
+                val progress = morphProgressProvider().coerceIn(0f, 1f)
+                val alpha = overlayAlphaProvider().coerceIn(0f, 1f)
+                val baseScrim = if (sourceBounds != null) {
+                    lerpFloat(0.10f, 0.36f, progress)
+                } else {
+                    0.36f
+                }
+                drawRect(Color.Black.copy(alpha = baseScrim * alpha))
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {}
+                indication = null,
+                onClick = onDismiss
+            )
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(22.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (editingPortal == null) {
-                        strings.dialogAddTitle
-                    } else {
-                        strings.dialogEditTitle
-                    },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.textPrimary
-                )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_akar_cross),
-                        contentDescription = strings.buttonCancel,
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
+        SubcomposeLayout(modifier = Modifier.fillMaxSize()) { constraints ->
+            val leftPad = leftInset + hPad
+            val rightPad = rightInset + hPad
+            val topPad = topInset + vPad
+            val bottomPad = bottomInset + vPad
 
-            Spacer(modifier = Modifier.height(14.dp))
+            val availableWidth = (constraints.maxWidth - leftPad - rightPad).coerceAtLeast(1)
+            val availableHeight = (constraints.maxHeight - topPad - bottomPad).coerceAtLeast(1)
 
-            BimaFormField(
-                value = name,
-                onValueChange = {
-                    name = it
-                    nameError = null
-                },
-                label = strings.fieldSchoolName,
-                placeholder = strings.placeholderSchoolName,
-                errorText = nameError,
-                imeAction = ImeAction.Next
-            )
+            val progress = morphProgressProvider().coerceIn(0f, 1f)
+            val alpha = overlayAlphaProvider().coerceIn(0f, 1f)
+            val isMorphing = sourceBounds != null && progress < 1f
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            BimaFormField(
-                value = url,
-                onValueChange = {
-                    url = it
-                    urlError = null
-                },
-                label = strings.fieldWebsiteUrl,
-                placeholder = strings.placeholderWebsiteUrl,
-                leadingIconRes = R.drawable.ic_akar_globe,
-                errorText = urlError,
-                keyboardType = KeyboardType.Uri,
-                imeAction = ImeAction.Next
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            BimaFormField(
-                value = customUserAgent,
-                onValueChange = { customUserAgent = it },
-                label = strings.fieldCustomUserAgent,
-                placeholder = strings.placeholderCustomUserAgent,
-                leadingIconRes = R.drawable.ic_akar_link,
-                imeAction = ImeAction.Next
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            BimaFormField(
-                value = examKey,
-                onValueChange = { examKey = it },
-                label = strings.fieldExamKey,
-                placeholder = strings.placeholderExamKey,
-                leadingIconRes = R.drawable.ic_akar_link,
-                imeAction = ImeAction.Next
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            BimaFormField(
-                value = customAppSignature,
-                onValueChange = { customAppSignature = it },
-                label = strings.fieldCustomAppSignature,
-                placeholder = strings.placeholderCustomAppSignature,
-                leadingIconRes = R.drawable.ic_akar_shield,
-                imeAction = ImeAction.Done,
-                onDone = submitForm
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, colors.borderPrimary),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = colors.textPrimary
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Text(
-                        text = strings.buttonCancel,
-                        style = MaterialTheme.typography.labelLarge
+            if (isMorphing && sourceBounds != null) {
+                val measurePlaceables = subcompose("measure", cardContent).map {
+                    it.measure(
+                        Constraints(
+                            minWidth = availableWidth,
+                            maxWidth = availableWidth,
+                            minHeight = 0,
+                            maxHeight = availableHeight
+                        )
                     )
                 }
 
-                Button(
-                    onClick = submitForm,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primary,
-                        contentColor = colors.onPrimary
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Text(
-                        text = strings.buttonSave,
-                        style = MaterialTheme.typography.labelLarge
+                val targetW = measurePlaceables.maxOfOrNull { it.width } ?: availableWidth
+                val targetH = measurePlaceables.maxOfOrNull { it.height } ?: availableHeight
+                val targetX = leftPad + (availableWidth - targetW) / 2f
+                val targetY = topPad + (availableHeight - targetH) / 2f
+
+                val currentX = lerpFloat(sourceBounds.left, targetX, progress)
+                val currentY = lerpFloat(sourceBounds.top, targetY, progress)
+                val currentW = lerpFloat(sourceBounds.width, targetW.toFloat(), progress)
+                    .roundToInt()
+                    .coerceAtLeast(1)
+                val currentH = lerpFloat(sourceBounds.height, targetH.toFloat(), progress)
+                    .roundToInt()
+                    .coerceAtLeast(1)
+
+                val borderColor = lerp(colors.borderPrimary, colors.borderSubtle, progress)
+                val contentAlpha = ((progress - 0.08f) / 0.55f).coerceIn(0f, 1f) * alpha
+                val contentScale = lerpFloat(0.96f, 1f, progress)
+
+                val cardPlaceables = subcompose("card") {
+                    Surface(
+                        shape = RoundedCornerShape(BimaMotion.RadiusLg),
+                        color = colors.surfaceElevated,
+                        border = BorderStroke(1.dp, borderColor),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { this.alpha = alpha }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {}
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .requiredSize(
+                                        width = with(density) { targetW.toDp() },
+                                        height = with(density) { targetH.toDp() }
+                                    )
+                                    .graphicsLayer {
+                                        this.alpha = contentAlpha
+                                        scaleX = contentScale
+                                        scaleY = contentScale
+                                    }
+                            ) {
+                                cardContent()
+                            }
+                        }
+                    }
+                }.map {
+                    it.measure(Constraints.fixed(currentW, currentH))
+                }
+
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    cardPlaceables.forEach {
+                        it.placeRelative(currentX.roundToInt(), currentY.roundToInt())
+                    }
+                }
+            } else {
+                val scale = if (sourceBounds == null || alpha < 1f) {
+                    lerpFloat(0.94f, 1f, alpha)
+                } else {
+                    1f
+                }
+
+                val cardPlaceables = subcompose("card") {
+                    Surface(
+                        shape = RoundedCornerShape(BimaMotion.RadiusLg),
+                        color = colors.surfaceElevated,
+                        border = BorderStroke(1.dp, colors.borderSubtle),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                this.alpha = alpha
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {}
+                    ) {
+                        cardContent()
+                    }
+                }.map {
+                    it.measure(
+                        Constraints(
+                            minWidth = availableWidth,
+                            maxWidth = availableWidth,
+                            minHeight = 0,
+                            maxHeight = availableHeight
+                        )
                     )
+                }
+
+                val targetW = cardPlaceables.maxOfOrNull { it.width } ?: availableWidth
+                val targetH = cardPlaceables.maxOfOrNull { it.height } ?: availableHeight
+                val targetX = leftPad + (availableWidth - targetW) / 2
+                val targetY = topPad + (availableHeight - targetH) / 2
+
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    cardPlaceables.forEach { it.placeRelative(targetX, targetY) }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun AddSchoolDialogCardContent(
+    strings: AppStrings,
+    isEditing: Boolean,
+    name: String,
+    url: String,
+    customUserAgent: String,
+    examKey: String,
+    customAppSignature: String,
+    nameError: String?,
+    urlError: String?,
+    onNameChange: (String) -> Unit,
+    onUrlChange: (String) -> Unit,
+    onCustomUserAgentChange: (String) -> Unit,
+    onExamKeyChange: (String) -> Unit,
+    onCustomAppSignatureChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSubmit: () -> Unit
+) {
+    val colors = BimaTheme.colors
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(22.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (isEditing) {
+                    strings.dialogEditTitle
+                } else {
+                    strings.dialogAddTitle
+                },
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.textPrimary
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_akar_cross),
+                    contentDescription = strings.buttonCancel,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        BimaFormField(
+            value = name,
+            onValueChange = onNameChange,
+            label = strings.fieldSchoolName,
+            placeholder = strings.placeholderSchoolName,
+            errorText = nameError,
+            imeAction = ImeAction.Next
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        BimaFormField(
+            value = url,
+            onValueChange = onUrlChange,
+            label = strings.fieldWebsiteUrl,
+            placeholder = strings.placeholderWebsiteUrl,
+            leadingIconRes = R.drawable.ic_akar_globe,
+            errorText = urlError,
+            keyboardType = KeyboardType.Uri,
+            imeAction = ImeAction.Next
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        BimaFormField(
+            value = customUserAgent,
+            onValueChange = onCustomUserAgentChange,
+            label = strings.fieldCustomUserAgent,
+            placeholder = strings.placeholderCustomUserAgent,
+            leadingIconRes = R.drawable.ic_akar_link,
+            imeAction = ImeAction.Next
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        BimaFormField(
+            value = examKey,
+            onValueChange = onExamKeyChange,
+            label = strings.fieldExamKey,
+            placeholder = strings.placeholderExamKey,
+            leadingIconRes = R.drawable.ic_akar_link,
+            imeAction = ImeAction.Next
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        BimaFormField(
+            value = customAppSignature,
+            onValueChange = onCustomAppSignatureChange,
+            label = strings.fieldCustomAppSignature,
+            placeholder = strings.placeholderCustomAppSignature,
+            leadingIconRes = R.drawable.ic_akar_shield,
+            imeAction = ImeAction.Done,
+            onDone = onSubmit
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, colors.borderPrimary),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = colors.textPrimary
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+            ) {
+                Text(
+                    text = strings.buttonCancel,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+
+            Button(
+                onClick = onSubmit,
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+            ) {
+                Text(
+                    text = strings.buttonSave,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+    }
+}
+
+private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float {
+    return start + (stop - start) * fraction
 }
 
 @Composable

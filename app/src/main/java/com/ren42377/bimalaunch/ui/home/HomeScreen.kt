@@ -51,8 +51,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -85,7 +87,8 @@ fun HomeScreen(
     onEntranceFinished: () -> Unit,
     onEnterExam: (SchoolPortal) -> Unit,
     onSelectPortal: (String) -> Unit,
-    onOpenPortalDialog: (SchoolPortal?) -> Unit,
+    onOpenPortalDialog: (SchoolPortal?, Rect?) -> Unit,
+    onImportJson: () -> Unit,
     onDeletePortal: (String) -> Unit,
     onOpenGithub: () -> Unit,
     onOpenWhatsapp: () -> Unit,
@@ -96,7 +99,7 @@ fun HomeScreen(
 
     var isDropdownOpen by remember { mutableStateOf(false) }
     var isMorphMounted by remember { mutableStateOf(false) }
-    var dismissByFadeOnly by remember { mutableStateOf(false) }
+    var dismissImmediately by remember { mutableStateOf(false) }
     val morphProgress = remember { Animatable(0f) }
     val overlayFade = remember { Animatable(1f) }
 
@@ -137,7 +140,7 @@ fun HomeScreen(
 
     LaunchedEffect(isDropdownOpen) {
         if (isDropdownOpen) {
-            dismissByFadeOnly = false
+            dismissImmediately = false
             overlayFade.snapTo(1f)
             isMorphMounted = true
             morphProgress.animateTo(
@@ -148,16 +151,9 @@ fun HomeScreen(
                 )
             )
         } else if (isMorphMounted) {
-            if (dismissByFadeOnly) {
-                overlayFade.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(
-                        durationMillis = 160,
-                        easing = BimaMotion.EaseOutSnappy
-                    )
-                )
+            if (dismissImmediately) {
                 isMorphMounted = false
-                dismissByFadeOnly = false
+                dismissImmediately = false
                 morphProgress.snapTo(0f)
                 overlayFade.snapTo(1f)
             } else {
@@ -356,7 +352,6 @@ fun HomeScreen(
                 strings = strings,
                 selectedPortal = selectedPortal,
                 isDropdownOpen = isDropdownOpen,
-                dismissByFadeOnly = dismissByFadeOnly,
                 rootPosition = rootPosition,
                 rootSize = rootSize,
                 selectorPosition = selectorPosition,
@@ -364,22 +359,27 @@ fun HomeScreen(
                 morphProgressProvider = { morphProgress.value },
                 overlayAlphaProvider = { overlayFade.value },
                 onCloseWithMorph = {
-                    dismissByFadeOnly = false
+                    dismissImmediately = false
                     isDropdownOpen = false
                 },
                 onSelectPortal = { portalId ->
                     onSelectPortal(portalId)
                     isDropdownOpen = false
                 },
-                onEditPortal = { portal ->
-                    dismissByFadeOnly = true
+                onEditPortal = { portal, cardBounds ->
+                    dismissImmediately = true
                     isDropdownOpen = false
-                    onOpenPortalDialog(portal)
+                    onOpenPortalDialog(portal, cardBounds)
                 },
-                onAddPortal = {
-                    dismissByFadeOnly = true
+                onAddPortal = { cardBounds ->
+                    dismissImmediately = true
                     isDropdownOpen = false
-                    onOpenPortalDialog(null)
+                    onOpenPortalDialog(null, cardBounds)
+                },
+                onImportJson = {
+                    dismissImmediately = false
+                    isDropdownOpen = false
+                    onImportJson()
                 },
                 onDeletePortal = onDeletePortal
             )
@@ -393,7 +393,6 @@ private fun MorphDropdownOverlay(
     strings: AppStrings,
     selectedPortal: SchoolPortal?,
     isDropdownOpen: Boolean,
-    dismissByFadeOnly: Boolean,
     rootPosition: Offset,
     rootSize: IntSize,
     selectorPosition: Offset,
@@ -402,14 +401,16 @@ private fun MorphDropdownOverlay(
     overlayAlphaProvider: () -> Float,
     onCloseWithMorph: () -> Unit,
     onSelectPortal: (String) -> Unit,
-    onEditPortal: (SchoolPortal) -> Unit,
-    onAddPortal: () -> Unit,
+    onEditPortal: (SchoolPortal, Rect?) -> Unit,
+    onAddPortal: (Rect?) -> Unit,
+    onImportJson: () -> Unit,
     onDeletePortal: (String) -> Unit
 ) {
     val colors = BimaTheme.colors
     val density = LocalDensity.current
     val progress = morphProgressProvider().coerceIn(0f, 1f)
     val overlayAlpha = overlayAlphaProvider()
+    var cardBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
 
     val horizontalPaddingPx = with(density) { 24.dp.toPx() }
     val startLeftPx = selectorPosition.x - rootPosition.x
@@ -461,6 +462,9 @@ private fun MorphDropdownOverlay(
             shadowElevation = elevationDp,
             modifier = Modifier
                 .fillMaxWidth()
+                .onGloballyPositioned { coordinates ->
+                    cardBoundsInRoot = coordinates.boundsInRoot()
+                }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -498,7 +502,7 @@ private fun MorphDropdownOverlay(
                 }
 
                 AnimatedVisibility(
-                    visible = isDropdownOpen || dismissByFadeOnly,
+                    visible = isDropdownOpen,
                     enter = expandVertically(
                         animationSpec = tween(
                             durationMillis = 240,
@@ -584,9 +588,9 @@ private fun MorphDropdownOverlay(
                             }
                         } else {
                             val maxListHeightDp = with(density) {
-                                (rootSize.height - startTopPx - 230.dp.toPx())
+                                (rootSize.height - startTopPx - 286.dp.toPx())
                                     .toDp()
-                                    .coerceIn(100.dp, 220.dp)
+                                    .coerceIn(96.dp, 200.dp)
                             }
                             Column(
                                 modifier = Modifier
@@ -605,7 +609,7 @@ private fun MorphDropdownOverlay(
                                         isSelected = isSelected,
                                         editDescription = strings.dialogEditTitle,
                                         onClick = { onSelectPortal(portal.id) },
-                                        onEdit = { onEditPortal(portal) },
+                                        onEdit = { onEditPortal(portal, cardBoundsInRoot) },
                                         onDelete = { onDeletePortal(portal.id) }
                                     )
                                 }
@@ -617,17 +621,18 @@ private fun MorphDropdownOverlay(
                             modifier = Modifier.graphicsLayer { alpha = footerFade.value }
                         )
 
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .graphicsLayer {
                                     alpha = footerFade.value
                                     translationY = contentSlidePx * (1f - footerFade.value)
                                 }
-                                .padding(12.dp)
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
-                                onClick = onAddPortal,
+                                onClick = { onAddPortal(cardBoundsInRoot) },
                                 shape = RoundedCornerShape(50),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = colors.primary,
@@ -645,6 +650,29 @@ private fun MorphDropdownOverlay(
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_akar_plus),
                                     contentDescription = strings.dropdownAddButton,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = onImportJson,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, colors.borderPrimary),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = colors.textPrimary
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                            ) {
+                                Text(
+                                    text = strings.dropdownImportJsonButton,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_akar_download),
+                                    contentDescription = strings.dropdownImportJsonButton,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }

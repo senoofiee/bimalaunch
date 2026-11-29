@@ -35,10 +35,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.ren42377.bimalaunch.data.model.SchoolPortal
 import com.ren42377.bimalaunch.ui.components.BrandHeader
 import com.ren42377.bimalaunch.ui.components.DecorativeBackground
@@ -78,7 +84,39 @@ class MainActivity : ComponentActivity() {
             val systemIsDark = isSystemInDarkTheme()
             val isDarkTheme = uiState.themeMode.resolveDarkTheme(systemIsDark)
             val strings = AppStrings.forLanguage(uiState.language)
+            val currentStrings by rememberUpdatedState(strings)
             var onboardingStepIndex by rememberSaveable { mutableIntStateOf(0) }
+
+            val jsonImportLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                lifecycleScope.launch {
+                    val rawJson = withContext(Dispatchers.IO) {
+                        readJsonTextFromUri(uri)
+                    }
+                    if (rawJson == null) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            currentStrings.importJsonReadError,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        viewModel.importPortalsFromJson(rawJson) { importedCount ->
+                            val message = if (importedCount > 0) {
+                                String.format(currentStrings.importJsonSuccess, importedCount)
+                            } else {
+                                currentStrings.importJsonInvalid
+                            }
+                            Toast.makeText(
+                                this@MainActivity,
+                                message,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+            }
 
             val notificationPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
@@ -131,95 +169,121 @@ class MainActivity : ComponentActivity() {
                             }
 
                             RootStage.ONBOARDING -> {
-                                val currentStep = OnboardingStep.entries
-                                    .getOrElse(onboardingStepIndex) { OnboardingStep.NOTIFICATIONS }
+                            val currentStep = OnboardingStep.entries
+                                .getOrElse(onboardingStepIndex) { OnboardingStep.NOTIFICATIONS }
 
-                                OnboardingScreen(
-                                    step = currentStep,
-                                    strings = strings,
-                                    onAllowNotificationsClick = {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                            notificationPermissionLauncher.launch(
-                                                Manifest.permission.POST_NOTIFICATIONS
-                                            )
-                                        } else {
-                                            onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
-                                        }
-                                    },
-                                    onAllowInstallClick = {
-                                        if (packageManager.canRequestPackageInstalls()) {
-                                            viewModel.completeOnboarding()
-                                        } else {
-                                            val intent = Intent(
-                                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            OnboardingScreen(
+                                step = currentStep,
+                                strings = strings,
+                                onAllowNotificationsClick = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notificationPermissionLauncher.launch(
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        )
+                                    } else {
+                                        onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
+                                    }
+                                },
+                                onAllowInstallClick = {
+                                    if (packageManager.canRequestPackageInstalls()) {
+                                        viewModel.completeOnboarding()
+                                    } else {
+                                        val intent = Intent(
+                                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                            Uri.parse("package:$packageName")
+                                        )
+                                        try {
+                                            installPermissionLauncher.launch(intent)
+                                        } catch (_: ActivityNotFoundException) {
+                                            val fallbackIntent = Intent(
+                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                                                 Uri.parse("package:$packageName")
                                             )
-                                            try {
-                                                installPermissionLauncher.launch(intent)
-                                            } catch (_: ActivityNotFoundException) {
-                                                val fallbackIntent = Intent(
-                                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                                    Uri.parse("package:$packageName")
-                                                )
-                                                installPermissionLauncher.launch(fallbackIntent)
-                                            }
+                                            installPermissionLauncher.launch(fallbackIntent)
                                         }
-                                    },
-                                    onSkipStepClick = {
-                                        if (currentStep == OnboardingStep.NOTIFICATIONS) {
-                                            onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
-                                        } else {
-                                            viewModel.completeOnboarding()
-                                        }
-                                    },
-                                    onBackToPreviousStep = {
-                                        onboardingStepIndex = OnboardingStep.NOTIFICATIONS.index
                                     }
-                                )
-                            }
+                                },
+                                onSkipStepClick = {
+                                    if (currentStep == OnboardingStep.NOTIFICATIONS) {
+                                        onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
+                                    } else {
+                                        viewModel.completeOnboarding()
+                                    }
+                                },
+                                onBackToPreviousStep = {
+                                    onboardingStepIndex = OnboardingStep.NOTIFICATIONS.index
+                                }
+                            )
+                        }
 
-                            RootStage.MAIN -> {
-                                MainLauncherScaffold(
-                                    uiState = uiState,
-                                    isDarkTheme = isDarkTheme,
-                                    strings = strings,
-                                    onToggleLanguage = { viewModel.toggleLanguage() },
-                                    onToggleTheme = { viewModel.toggleTheme(systemIsDark) },
-                                    onToggleSafeMode = { viewModel.setSafeMode(it) },
-                                    onEnterExam = { portal ->
-                                        val intent = ExamActivity.createIntent(
-                                            context = this@MainActivity,
-                                            portal = portal,
-                                            isDarkTheme = isDarkTheme,
-                                            languageCode = uiState.language.code,
-                                            safeMode = uiState.safeMode
-                                        )
-                                        startActivity(intent)
-                                    },
-                                    onSelectPortal = { portalId -> viewModel.selectPortal(portalId) },
-                                    onSavePortal = { editingId, name, url, customUa, examKey, customSig ->
-                                        viewModel.savePortal(
-                                            editingId,
-                                            name,
-                                            url,
-                                            customUa,
-                                            examKey,
-                                            customSig
-                                        )
-                                    },
-                                    onDeletePortal = { portalId -> viewModel.deletePortal(portalId) },
-                                    onOpenGithub = {
-                                        openExternalUrl(GITHUB_URL, strings.linkOpenFailed)
-                                    },
-                                    onOpenWhatsapp = {
-                                        openExternalUrl(WHATSAPP_URL, strings.linkOpenFailed)
-                                    }
-                                )
-                            }
+                        RootStage.MAIN -> {
+                            MainLauncherScaffold(
+                                uiState = uiState,
+                                isDarkTheme = isDarkTheme,
+                                strings = strings,
+                                onToggleLanguage = { viewModel.toggleLanguage() },
+                                onToggleTheme = { viewModel.toggleTheme(systemIsDark) },
+                                onToggleSafeMode = { viewModel.setSafeMode(it) },
+                                onEnterExam = { portal ->
+                                    val intent = ExamActivity.createIntent(
+                                        context = this@MainActivity,
+                                        portal = portal,
+                                        isDarkTheme = isDarkTheme,
+                                        languageCode = uiState.language.code,
+                                        safeMode = uiState.safeMode
+                                    )
+                                    startActivity(intent)
+                                },
+                                onSelectPortal = { portalId -> viewModel.selectPortal(portalId) },
+                                onSavePortal = { editingId, name, url, customUa, examKey, customSig ->
+                                    viewModel.savePortal(
+                                        editingId,
+                                        name,
+                                        url,
+                                        customUa,
+                                        examKey,
+                                        customSig
+                                    )
+                                },
+                                onDeletePortal = { portalId -> viewModel.deletePortal(portalId) },
+                                onImportJson = {
+                                    jsonImportLauncher.launch(arrayOf("*/*"))
+                                },
+                                onOpenGithub = {
+                                    openExternalUrl(GITHUB_URL, strings.linkOpenFailed)
+                                },
+                                onOpenWhatsapp = {
+                                    openExternalUrl(WHATSAPP_URL, strings.linkOpenFailed)
+                                }
+                            )
                         }
                     }
                 }
+                }
             }
+        }
+    }
+
+    private fun readJsonTextFromUri(uri: Uri): String? {
+        return try {
+            contentResolver.openInputStream(uri)?.use { inputStream ->
+                val maxBytes = 1024 * 1024
+                val output = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val read = inputStream.read(chunk)
+                    if (read == -1) break
+                    total += read
+                    if (total > maxBytes) {
+                        return null
+                    }
+                    output.write(chunk, 0, read)
+                }
+                output.toString(Charsets.UTF_8.name())
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -233,7 +297,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val GITHUB_URL = "https://github.com/senoofiee"
+        private const val GITHUB_URL = "https://github.com/Ren42377"
         private const val WHATSAPP_URL = "https://wa.me/6285668269648"
     }
 }
@@ -256,6 +320,7 @@ private fun MainLauncherScaffold(
     onSelectPortal: (String) -> Unit,
     onSavePortal: (String?, String, String, String, String, String) -> Unit,
     onDeletePortal: (String) -> Unit,
+    onImportJson: () -> Unit,
     onOpenGithub: () -> Unit,
     onOpenWhatsapp: () -> Unit
 ) {
@@ -264,6 +329,7 @@ private fun MainLauncherScaffold(
     var playHomeEntrance by rememberSaveable { mutableStateOf(true) }
     var showPortalDialog by remember { mutableStateOf(false) }
     var editingPortal by remember { mutableStateOf<SchoolPortal?>(null) }
+    var portalDialogSourceBounds by remember { mutableStateOf<Rect?>(null) }
 
     LaunchedEffect(Unit) {
         showBottomBar = true
@@ -320,10 +386,12 @@ private fun MainLauncherScaffold(
                         onEntranceFinished = { playHomeEntrance = false },
                         onEnterExam = onEnterExam,
                         onSelectPortal = onSelectPortal,
-                        onOpenPortalDialog = { portal ->
+                        onOpenPortalDialog = { portal, sourceBounds ->
                             editingPortal = portal
+                            portalDialogSourceBounds = sourceBounds
                             showPortalDialog = true
                         },
+                        onImportJson = onImportJson,
                         onDeletePortal = onDeletePortal,
                         onOpenGithub = onOpenGithub,
                         onOpenWhatsapp = onOpenWhatsapp
@@ -370,6 +438,7 @@ private fun MainLauncherScaffold(
             visible = showPortalDialog,
             strings = strings,
             editingPortal = editingPortal,
+            sourceBounds = portalDialogSourceBounds,
             onDismiss = { showPortalDialog = false },
             onSave = { name, url, customUserAgent, examKey, customAppSignature ->
                 onSavePortal(

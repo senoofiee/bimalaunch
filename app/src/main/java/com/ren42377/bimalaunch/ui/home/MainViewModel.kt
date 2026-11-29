@@ -3,14 +3,20 @@ package com.ren42377.bimalaunch.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.ren42377.bimalaunch.data.local.PortalJsonCodec
 import com.ren42377.bimalaunch.data.model.AppLanguage
 import com.ren42377.bimalaunch.data.model.AppThemeMode
 import com.ren42377.bimalaunch.data.model.SchoolPortal
 import com.ren42377.bimalaunch.data.repository.PortalRepository
 import com.ren42377.bimalaunch.data.repository.SettingsRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -38,10 +44,13 @@ class MainViewModel(
     private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
+    private val safeModeOverride = MutableStateFlow<Boolean?>(null)
+
     val uiState: StateFlow<MainUiState> = combine(
         portalRepository.portals,
-        settingsRepository.settings
-    ) { portals, settings ->
+        settingsRepository.settings,
+        safeModeOverride
+    ) { portals, settings, safeModeOverrideValue ->
         MainUiState(
             isLoaded = true,
             hasCompletedOnboarding = settings.hasCompletedOnboarding,
@@ -49,13 +58,26 @@ class MainViewModel(
             language = settings.language,
             portals = portals,
             selectedPortalId = settings.selectedPortalId,
-            safeMode = settings.safeMode
+            safeMode = safeModeOverrideValue ?: settings.safeMode
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = MainUiState()
     )
+
+    init {
+        viewModelScope.launch {
+            settingsRepository.settings
+                .map { it.safeMode }
+                .distinctUntilChanged()
+                .collect { persisted ->
+                    if (safeModeOverride.value == persisted) {
+                        safeModeOverride.value = null
+                    }
+                }
+        }
+    }
 
     fun completeOnboarding() {
         viewModelScope.launch {
@@ -98,8 +120,20 @@ class MainViewModel(
     }
 
     fun setSafeMode(enabled: Boolean) {
+        // Apply the new value immediately so entering the exam cannot read a stale
+        // value while the DataStore write is still in flight.
+        safeModeOverride.value = enabled
         viewModelScope.launch {
-            settingsRepository.setSafeMode(enabled)
+            try {
+                settingsRepository.setSafeMode(enabled)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                // Fall back to the persisted value when the write fails.
+                if (safeModeOverride.value == enabled) {
+                    safeModeOverride.value = null
+                }
+            }
         }
     }
 
@@ -144,6 +178,18 @@ class MainViewModel(
     fun deletePortal(portalId: String) {
         viewModelScope.launch {
             portalRepository.deletePortal(portalId)
+        }
+    }
+
+    fun importPortalsFromJson(rawJson: String, onResult: (Int) -> Unit) {
+        viewModelScope.launch {
+            val decoded = PortalJsonCodec.decodeForImport(rawJson)
+            val importedCount = if (decoded.isEmpty()) {
+                0
+            } else {
+                portalRepository.importPortals(decoded)
+            }
+            onResult(importedCount)
         }
     }
 

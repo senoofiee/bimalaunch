@@ -19,9 +19,9 @@ import com.ren42377.bimalaunch.security.CryptoUtils
  * - Safe Mode off (default): [startPinningApp] / [stopPinningApp] only store a virtual
  *   pin flag read back by [isAppPinned]; the exam screen toggles immersive fullscreen
  *   and no lock task is engaged.
- * - Safe Mode on: pinning works for real — [startPinningApp] engages a genuine lock
+ * - Safe Mode on: pinning works for real. [startPinningApp] engages a genuine lock
  *   task (screen pinning) and [stopPinningApp] releases it, with [isAppPinned]
- *   reflecting the real state.
+ *   querying the actual lock task state.
  */
 class WebAppInterface(
     private val activity: ComponentActivity,
@@ -41,7 +41,7 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun isAppPinned(): Boolean {
-        return ExamPinningState.isAppPinnedFor(safeMode)
+        return ExamPinningState.isAppPinnedFor(activity, safeMode)
     }
 
     @JavascriptInterface

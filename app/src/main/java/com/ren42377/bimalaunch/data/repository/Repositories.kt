@@ -23,6 +23,8 @@ interface PortalRepository {
     suspend fun updatePortal(portal: SchoolPortal)
 
     suspend fun deletePortal(portalId: String)
+
+    suspend fun importPortals(portals: List<SchoolPortal>): Int
 }
 
 /**

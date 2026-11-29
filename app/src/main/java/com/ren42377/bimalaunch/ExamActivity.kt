@@ -24,8 +24,11 @@ class ExamActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        // Every exam session starts unpinned; the portal re-pins via JSBridge when needed.
-        ExamPinningState.reset()
+        // A fresh exam session starts unpinned. Configuration changes keep the
+        // current pin request so immersive fullscreen survives recreation.
+        if (savedInstanceState == null) {
+            ExamPinningState.reset()
+        }
 
         val baseUrl = intent.getStringExtra(EXTRA_PORTAL_URL).orEmpty()
         val customUserAgent = intent.getStringExtra(EXTRA_CUSTOM_USER_AGENT).orEmpty()
@@ -54,10 +57,7 @@ class ExamActivity : ComponentActivity() {
                     strings = strings,
                     onWebViewCreated = { },
                     onExitExam = {
-                        try {
-                            stopLockTask()
-                        } catch (_: Exception) {
-                        }
+                        ExamPinningState.unpin(this@ExamActivity, safeMode)
                         finish()
                     }
                 )

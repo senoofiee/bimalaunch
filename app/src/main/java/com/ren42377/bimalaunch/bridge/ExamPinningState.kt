@@ -1,5 +1,7 @@
 package com.ren42377.bimalaunch.bridge
 
+import android.app.ActivityManager
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -12,9 +14,9 @@ import androidx.core.view.WindowInsetsControllerCompat
  * - Safe Mode off (spoofing): pinning is virtual. [isPinned] remembers the portal's
  *   startPinningApp()/stopPinningApp() requests but no lock task is ever engaged; the
  *   exam screen just toggles immersive fullscreen.
- * - Safe Mode on (honest): pinning is real. [isReallyPinned] tracks genuine
- *   startLockTask()/stopLockTask() calls so the portal's pin requests really pin
- *   the screen.
+ * - Safe Mode on (honest): pinning is real. [isAppPinnedFor] queries the actual lock
+ *   task state, and [isRealPinningRequested] only keeps immersive fullscreen while the
+ *   portal has requested pinning.
  *
  * In both modes a pinned exam screen shows immersive fullscreen (system bars hidden
  * with swipe-to-reveal); unpinning restores the system bars.
@@ -29,10 +31,11 @@ object ExamPinningState {
         private set
 
     /**
-     * Real lock-task flag used while Safe Mode is on.
+     * Real pinning request flag used while Safe Mode is on. This is not a verified
+     * state; use [isAppPinnedFor] when the portal asks whether the app is pinned.
      */
     @Volatile
-    var isReallyPinned: Boolean = false
+    var isRealPinningRequested: Boolean = false
         private set
 
     /**
@@ -42,7 +45,7 @@ object ExamPinningState {
      */
     fun applyImmersiveMode(
         activity: ComponentActivity,
-        pinned: Boolean = isPinned || isReallyPinned
+        pinned: Boolean = isPinned || isRealPinningRequested
     ) {
         val window = activity.window
         val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -60,14 +63,16 @@ object ExamPinningState {
      */
     fun reset() {
         isPinned = false
-        isReallyPinned = false
+        isRealPinningRequested = false
     }
 
     /**
-     * Answers the portal's isAppPinned() probe according to the active Safe Mode.
+     * Answers the portal's isAppPinned() probe. With Safe Mode on this queries the
+     * actual lock task state so a cancelled or manually removed pin is reported
+     * honestly; with Safe Mode off it returns the virtual flag.
      */
-    fun isAppPinnedFor(safeMode: Boolean): Boolean {
-        return if (safeMode) isReallyPinned else isPinned
+    fun isAppPinnedFor(activity: ComponentActivity, safeMode: Boolean): Boolean {
+        return if (safeMode) isLockTaskActive(activity) else isPinned
     }
 
     /**
@@ -76,7 +81,7 @@ object ExamPinningState {
      */
     fun pin(activity: ComponentActivity, safeMode: Boolean) {
         if (safeMode) {
-            isReallyPinned = true
+            isRealPinningRequested = true
             activity.runOnUiThread {
                 try {
                     activity.startLockTask()
@@ -97,7 +102,7 @@ object ExamPinningState {
      */
     fun unpin(activity: ComponentActivity, safeMode: Boolean) {
         if (safeMode) {
-            isReallyPinned = false
+            isRealPinningRequested = false
             activity.runOnUiThread {
                 try {
                     activity.stopLockTask()
@@ -111,5 +116,13 @@ object ExamPinningState {
                 applyImmersiveMode(activity)
             }
         }
+    }
+
+    private fun isLockTaskActive(activity: ComponentActivity): Boolean {
+        val activityManager =
+            activity.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        // Any lock task state counts, matching the original app's check: screen
+        // pinning uses LOCK_TASK_MODE_PINNED and device owners use LOCKED.
+        return activityManager.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
     }
 }

@@ -112,6 +112,27 @@ class DataStoreStorage(context: Context) : PortalRepository, SettingsRepository 
         }
     }
 
+    override suspend fun importPortals(portals: List<SchoolPortal>): Int {
+        if (portals.isEmpty()) return 0
+        val sanitized = portals.map { portal ->
+            SchoolPortal(
+                id = UUID.randomUUID().toString(),
+                name = portal.name.trim(),
+                url = UrlSanitizer.normalizeBaseUrl(portal.url),
+                customUserAgent = portal.customUserAgent.trim(),
+                examKey = portal.examKey.trim(),
+                customAppSignature = portal.customAppSignature.trim()
+            )
+        }
+        dataStore.edit { prefs ->
+            val current = PortalJsonCodec.decode(prefs[Keys.PORTALS_JSON]).toMutableList()
+            current.addAll(sanitized)
+            prefs[Keys.PORTALS_JSON] = PortalJsonCodec.encode(current)
+            prefs[Keys.SELECTED_PORTAL_ID] = sanitized.first().id
+        }
+        return sanitized.size
+    }
+
     override suspend fun setOnboardingCompleted(completed: Boolean) {
         dataStore.edit { prefs ->
             prefs[Keys.ONBOARDING_COMPLETED] = completed

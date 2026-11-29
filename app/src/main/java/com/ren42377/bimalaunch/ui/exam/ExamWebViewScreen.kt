@@ -23,18 +23,14 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,10 +51,7 @@ import org.json.JSONObject
 
 /**
  * Fullscreen CBT exam WebView screen with JSBridge integration, custom User-Agent and
- * AppSignature support (including Cordova AppSignature shim), progress bar, and error fallback.
- *
- * While Safe Mode is off, a visibility spoof script is injected so the portal always
- * sees the user as present inside the app; while Safe Mode is on, nothing is injected.
+ * AppSignature support (including Cordova AppSignature shim), and error fallback.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -74,9 +67,7 @@ fun ExamWebViewScreen(
 ) {
     val colors = BimaTheme.colors
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var loadProgress by remember { mutableIntStateOf(0) }
     var hasMainFrameError by remember { mutableStateOf(false) }
-    var showExitDialog by remember { mutableStateOf(false) }
 
     val trimmedAppSignature = customAppSignature.trim()
     val appSignatureShimScript = remember(trimmedAppSignature) {
@@ -101,6 +92,10 @@ fun ExamWebViewScreen(
         }
     }
 
+    BackHandler(enabled = true) {
+        // Consume system back button and gestures so navigating back has no effect in exam mode.
+    }
+
     val visibilitySpoofScript = remember(safeMode) {
         if (safeMode) null else VISIBILITY_SPOOF_SCRIPT
     }
@@ -109,15 +104,6 @@ fun ExamWebViewScreen(
         listOfNotNull(visibilitySpoofScript, appSignatureShimScript)
             .joinToString(separator = "\n")
             .ifEmpty { null }
-    }
-
-    BackHandler {
-        val currentWebView = webViewRef
-        if (currentWebView != null && currentWebView.canGoBack()) {
-            currentWebView.goBack()
-        } else {
-            showExitDialog = true
-        }
     }
 
     Box(
@@ -161,6 +147,9 @@ fun ExamWebViewScreen(
                             favicon: android.graphics.Bitmap?
                         ) {
                             hasMainFrameError = false
+                            // DOCUMENT_START_SCRIPT is the reliable early injection point.
+                            // This fallback is best effort for WebView providers without it
+                            // and may run after the page has registered its own listeners.
                             documentStartScript?.let { script ->
                                 view?.evaluateJavascript(script, null)
                             }
@@ -176,11 +165,7 @@ fun ExamWebViewScreen(
                             }
                         }
                     }
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                            loadProgress = newProgress
-                        }
-                    }
+                    webChromeClient = WebChromeClient()
                     addJavascriptInterface(
                         WebAppInterface(
                             activity = activity,
@@ -196,18 +181,6 @@ fun ExamWebViewScreen(
             },
             modifier = Modifier.fillMaxSize()
         )
-
-        if (loadProgress in 1..99 && !hasMainFrameError) {
-            LinearProgressIndicator(
-                progress = { loadProgress / 100f },
-                color = colors.primary,
-                trackColor = colors.surfaceCard,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .align(Alignment.TopCenter)
-            )
-        }
 
         if (hasMainFrameError) {
             Column(
@@ -300,54 +273,17 @@ fun ExamWebViewScreen(
             }
         }
     }
-
-    if (showExitDialog) {
-        AlertDialog(
-            onDismissRequest = { showExitDialog = false },
-            containerColor = colors.surfaceElevated,
-            title = {
-                Text(
-                    text = strings.examExitTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.textPrimary
-                )
-            },
-            text = {
-                Text(
-                    text = strings.examExitMessage,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.textSecondary
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showExitDialog = false
-                        onExitExam()
-                    },
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primary,
-                        contentColor = colors.onPrimary
-                    )
-                ) {
-                    Text(strings.examExitConfirm)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showExitDialog = false }) {
-                    Text(strings.buttonCancel, color = colors.textPrimary)
-                }
-            }
-        )
-    }
 }
 
 /**
  * Injected only while Safe Mode is off. Makes the exam portal believe the user never
  * leaves the app: visibility always reads "visible", focus checks always succeed, and
- * leave-detection events (visibilitychange, blur, pagehide, freeze) are filtered before
- * they reach portal handlers. The guard flag keeps re-injection idempotent.
+ * leave-detection events are filtered before they reach portal handlers.
+ *
+ * Each override is isolated so one failure does not skip the others. The guard flag is
+ * set only after all attempts, keeping re-injection idempotent without suppressing the
+ * remaining overrides. Only window-level blur is filtered, so element-level focus
+ * handlers such as form validation keep working.
  */
 private val VISIBILITY_SPOOF_SCRIPT =
     """
@@ -355,34 +291,37 @@ private val VISIBILITY_SPOOF_SCRIPT =
       if (window.__bimaVisibilitySpoof) {
         return;
       }
-      window.__bimaVisibilitySpoof = true;
+
       try {
         Object.defineProperty(document, "visibilityState", {
           configurable: true,
           get: function() { return "visible"; }
         });
+      } catch (e) {}
+      try {
         Object.defineProperty(document, "webkitVisibilityState", {
           configurable: true,
           get: function() { return "visible"; }
         });
+      } catch (e) {}
+      try {
         Object.defineProperty(document, "hidden", {
           configurable: true,
           get: function() { return false; }
         });
+      } catch (e) {}
+      try {
         Object.defineProperty(document, "webkitHidden", {
           configurable: true,
           get: function() { return false; }
         });
+      } catch (e) {}
+      try {
         document.hasFocus = function() { return true; };
+      } catch (e) {}
 
-        var filteredTypes = {
-          visibilitychange: true,
-          webkitvisibilitychange: true,
-          blur: true,
-          pagehide: true,
-          freeze: true
-        };
-        [window, document].forEach(function(target) {
+      function filterEvents(target, filteredTypes) {
+        try {
           var original = target.addEventListener;
           target.addEventListener = function(type, listener, options) {
             if (filteredTypes[String(type).toLowerCase()]) {
@@ -390,29 +329,44 @@ private val VISIBILITY_SPOOF_SCRIPT =
             }
             return original.call(target, type, listener, options);
           };
-        });
+        } catch (e) {}
+      }
 
-        try {
-          Object.defineProperty(window, "onblur", {
-            configurable: true,
-            get: function() { return null; },
-            set: function() {}
-          });
-        } catch (e) {}
-        try {
-          Object.defineProperty(window, "onpagehide", {
-            configurable: true,
-            get: function() { return null; },
-            set: function() {}
-          });
-        } catch (e) {}
-        try {
-          Object.defineProperty(document, "onvisibilitychange", {
-            configurable: true,
-            get: function() { return null; },
-            set: function() {}
-          });
-        } catch (e) {}
+      filterEvents(window, {
+        visibilitychange: true,
+        webkitvisibilitychange: true,
+        blur: true,
+        pagehide: true,
+        freeze: true
+      });
+      filterEvents(document, {
+        visibilitychange: true,
+        webkitvisibilitychange: true,
+        freeze: true
+      });
+
+      try {
+        Object.defineProperty(window, "onblur", {
+          configurable: true,
+          get: function() { return null; },
+          set: function() {}
+        });
       } catch (e) {}
+      try {
+        Object.defineProperty(window, "onpagehide", {
+          configurable: true,
+          get: function() { return null; },
+          set: function() {}
+        });
+      } catch (e) {}
+      try {
+        Object.defineProperty(document, "onvisibilitychange", {
+          configurable: true,
+          get: function() { return null; },
+          set: function() {}
+        });
+      } catch (e) {}
+
+      window.__bimaVisibilitySpoof = true;
     })();
     """.trimIndent()
