@@ -348,7 +348,7 @@ fun ExamWebViewScreen(
  * leave-detection events (visibilitychange, blur, pagehide, freeze) are filtered before
  * they reach portal handlers. The guard flag keeps re-injection idempotent.
  */
-private const val VISIBILITY_SPOOF_SCRIPT =
+private val VISIBILITY_SPOOF_SCRIPT =
     """
     (function() {
       if (window.__bimaVisibilitySpoof) {

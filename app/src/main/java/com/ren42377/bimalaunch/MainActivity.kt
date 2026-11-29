@@ -185,6 +185,7 @@ class MainActivity : ComponentActivity() {
                                     strings = strings,
                                     onToggleLanguage = { viewModel.toggleLanguage() },
                                     onToggleTheme = { viewModel.toggleTheme(systemIsDark) },
+                                    onToggleSafeMode = { viewModel.setSafeMode(it) },
                                     onEnterExam = { portal ->
                                         val intent = ExamActivity.createIntent(
                                             context = this@MainActivity,
@@ -250,6 +251,7 @@ private fun MainLauncherScaffold(
     strings: AppStrings,
     onToggleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
+    onToggleSafeMode: (Boolean) -> Unit,
     onEnterExam: (SchoolPortal) -> Unit,
     onSelectPortal: (String) -> Unit,
     onSavePortal: (String?, String, String, String, String, String) -> Unit,
@@ -330,7 +332,7 @@ private fun MainLauncherScaffold(
                     MainTab.SETTINGS -> SettingsScreen(
                         strings = strings,
                         safeMode = uiState.safeMode,
-                        onToggleSafeMode = { viewModel.setSafeMode(it) }
+                        onToggleSafeMode = onToggleSafeMode
                     )
                 }
             }
