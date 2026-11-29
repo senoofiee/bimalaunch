@@ -3,6 +3,7 @@ package com.ren42377.bimalaunch.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.ren42377.bimalaunch.data.local.PortalJsonCodec
 import com.ren42377.bimalaunch.data.model.AppLanguage
 import com.ren42377.bimalaunch.data.model.AppThemeMode
 import com.ren42377.bimalaunch.data.model.SchoolPortal
@@ -136,6 +137,18 @@ class MainViewModel(
     fun deletePortal(portalId: String) {
         viewModelScope.launch {
             portalRepository.deletePortal(portalId)
+        }
+    }
+
+    fun importPortalsFromJson(rawJson: String, onResult: (Int) -> Unit) {
+        viewModelScope.launch {
+            val decoded = PortalJsonCodec.decodeForImport(rawJson)
+            val importedCount = if (decoded.isEmpty()) {
+                0
+            } else {
+                portalRepository.importPortals(decoded)
+            }
+            onResult(importedCount)
         }
     }
 

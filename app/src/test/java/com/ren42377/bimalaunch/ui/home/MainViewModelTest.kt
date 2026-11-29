@@ -134,6 +134,28 @@ class MainViewModelTest {
         job.cancel()
     }
 
+    @Test
+    fun importsPortalsFromJsonAndSelectsFirstImported() = runTest {
+        val repo = FakeStorage()
+        val viewModel = MainViewModel(repo, repo)
+        val job = launch { viewModel.uiState.collect() }
+        advanceUntilIdle()
+
+        var importedCount = -1
+        viewModel.importPortalsFromJson(
+            """[{"name":"SMAN 1","url":"cbt1.sch.id"},{"name":"SMAN 2","url":"https://cbt2.sch.id"}]"""
+        ) { count ->
+            importedCount = count
+        }
+        advanceUntilIdle()
+
+        assertEquals(2, importedCount)
+        assertEquals(2, viewModel.uiState.value.portals.size)
+        assertEquals("SMAN 1", viewModel.uiState.value.selectedPortal?.name)
+        assertEquals("https://cbt1.sch.id", viewModel.uiState.value.selectedPortal?.url)
+        job.cancel()
+    }
+
     private class FakeStorage : PortalRepository, SettingsRepository {
         private val portalsFlow = MutableStateFlow<List<SchoolPortal>>(emptyList())
         private val settingsFlow = MutableStateFlow(AppSettings())
@@ -173,6 +195,20 @@ class MainViewModelTest {
             if (settingsFlow.value.selectedPortalId == portalId) {
                 settingsFlow.value = settingsFlow.value.copy(selectedPortalId = null)
             }
+        }
+
+        override suspend fun importPortals(portals: List<SchoolPortal>): Int {
+            if (portals.isEmpty()) return 0
+            val imported = portals.map { portal ->
+                portal.copy(
+                    id = "portal-${++counter}",
+                    name = portal.name.trim(),
+                    url = UrlSanitizer.normalizeBaseUrl(portal.url)
+                )
+            }
+            portalsFlow.value = portalsFlow.value + imported
+            settingsFlow.value = settingsFlow.value.copy(selectedPortalId = imported.first().id)
+            return imported.size
         }
 
         override suspend fun setOnboardingCompleted(completed: Boolean) {

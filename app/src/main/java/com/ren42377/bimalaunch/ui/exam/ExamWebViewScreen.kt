@@ -23,18 +23,14 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,7 +51,7 @@ import org.json.JSONObject
 
 /**
  * Fullscreen CBT exam WebView screen with JSBridge integration, custom User-Agent and
- * AppSignature support (including Cordova AppSignature shim), progress bar, and error fallback.
+ * AppSignature support (including Cordova AppSignature shim), and error fallback.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -70,9 +66,7 @@ fun ExamWebViewScreen(
 ) {
     val colors = BimaTheme.colors
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var loadProgress by remember { mutableIntStateOf(0) }
     var hasMainFrameError by remember { mutableStateOf(false) }
-    var showExitDialog by remember { mutableStateOf(false) }
 
     val trimmedAppSignature = customAppSignature.trim()
     val appSignatureShimScript = remember(trimmedAppSignature) {
@@ -97,13 +91,8 @@ fun ExamWebViewScreen(
         }
     }
 
-    BackHandler {
-        val currentWebView = webViewRef
-        if (currentWebView != null && currentWebView.canGoBack()) {
-            currentWebView.goBack()
-        } else {
-            showExitDialog = true
-        }
+    BackHandler(enabled = true) {
+        // Consume system back button and gestures so navigating back has no effect in exam mode.
     }
 
     Box(
@@ -162,11 +151,7 @@ fun ExamWebViewScreen(
                             }
                         }
                     }
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                            loadProgress = newProgress
-                        }
-                    }
+                    webChromeClient = WebChromeClient()
                     addJavascriptInterface(
                         WebAppInterface(
                             activity = activity,
@@ -181,18 +166,6 @@ fun ExamWebViewScreen(
             },
             modifier = Modifier.fillMaxSize()
         )
-
-        if (loadProgress in 1..99 && !hasMainFrameError) {
-            LinearProgressIndicator(
-                progress = { loadProgress / 100f },
-                color = colors.primary,
-                trackColor = colors.surfaceCard,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .align(Alignment.TopCenter)
-            )
-        }
 
         if (hasMainFrameError) {
             Column(
@@ -284,46 +257,5 @@ fun ExamWebViewScreen(
                 }
             }
         }
-    }
-
-    if (showExitDialog) {
-        AlertDialog(
-            onDismissRequest = { showExitDialog = false },
-            containerColor = colors.surfaceElevated,
-            title = {
-                Text(
-                    text = strings.examExitTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.textPrimary
-                )
-            },
-            text = {
-                Text(
-                    text = strings.examExitMessage,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.textSecondary
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showExitDialog = false
-                        onExitExam()
-                    },
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primary,
-                        contentColor = colors.onPrimary
-                    )
-                ) {
-                    Text(strings.examExitConfirm)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showExitDialog = false }) {
-                    Text(strings.buttonCancel, color = colors.textPrimary)
-                }
-            }
-        )
     }
 }
