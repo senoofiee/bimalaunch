@@ -3,11 +3,10 @@ package com.ren42377.bimalaunch
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.view.WindowManager
-import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import com.ren42377.bimalaunch.bridge.ExamPinningState
 import com.ren42377.bimalaunch.data.model.AppLanguage
 import com.ren42377.bimalaunch.data.model.SchoolPortal
 import com.ren42377.bimalaunch.security.UrlSanitizer
@@ -16,22 +15,20 @@ import com.ren42377.bimalaunch.ui.strings.AppStrings
 import com.ren42377.bimalaunch.ui.theme.BimaLaunchTheme
 
 /**
- * Isolated second activity dedicated to running the secure CBT exam WebView with
- * FLAG_SECURE, JSBridge, custom User-Agent, custom AppSignature, and window.selesaiTest() hooks.
+ * Isolated second activity dedicated to running the CBT exam WebView with JSBridge,
+ * custom User-Agent, and custom AppSignature support.
  */
 class ExamActivity : ComponentActivity() {
-
-    private lateinit var webView: WebView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        // Block screenshots and screen recording while the exam activity is active.
-        window.setFlags(
-            WindowManager.LayoutParams.FLAG_SECURE,
-            WindowManager.LayoutParams.FLAG_SECURE
-        )
+        // A fresh exam session starts unpinned. Configuration changes keep the
+        // current pin request so immersive fullscreen survives recreation.
+        if (savedInstanceState == null) {
+            ExamPinningState.reset()
+        }
 
         val baseUrl = intent.getStringExtra(EXTRA_PORTAL_URL).orEmpty()
         val customUserAgent = intent.getStringExtra(EXTRA_CUSTOM_USER_AGENT).orEmpty()
@@ -39,6 +36,7 @@ class ExamActivity : ComponentActivity() {
         val customAppSignature = intent.getStringExtra(EXTRA_CUSTOM_APP_SIGNATURE).orEmpty()
         val isDarkTheme = intent.getBooleanExtra(EXTRA_DARK_THEME, false)
         val language = AppLanguage.fromCode(intent.getStringExtra(EXTRA_LANGUAGE_CODE))
+        val safeMode = intent.getBooleanExtra(EXTRA_SAFE_MODE, false)
 
         val launchUrl = UrlSanitizer.buildExamLaunchUrl(baseUrl, examKey)
         if (launchUrl.isBlank()) {
@@ -55,15 +53,11 @@ class ExamActivity : ComponentActivity() {
                     launchUrl = launchUrl,
                     customUserAgent = customUserAgent,
                     customAppSignature = customAppSignature,
+                    safeMode = safeMode,
                     strings = strings,
-                    onWebViewCreated = { createdWebView ->
-                        webView = createdWebView
-                    },
+                    onWebViewCreated = { },
                     onExitExam = {
-                        try {
-                            stopLockTask()
-                        } catch (_: Exception) {
-                        }
+                        ExamPinningState.unpin(this@ExamActivity, safeMode)
                         finish()
                     }
                 )
@@ -73,9 +67,10 @@ class ExamActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        // Invokes window.selesaiTest() on focus changes while the exam WebView is active.
-        if (::webView.isInitialized) {
-            webView.evaluateJavascript("window.selesaiTest();") {}
+        // Re-apply the immersive fullscreen state when the window regains focus
+        // (for example after switching apps) so fullscreen persists while pinned.
+        if (hasFocus) {
+            ExamPinningState.applyImmersiveMode(this)
         }
     }
 
@@ -86,12 +81,14 @@ class ExamActivity : ComponentActivity() {
         private const val EXTRA_CUSTOM_APP_SIGNATURE = "extra_custom_app_signature"
         private const val EXTRA_DARK_THEME = "extra_dark_theme"
         private const val EXTRA_LANGUAGE_CODE = "extra_language_code"
+        private const val EXTRA_SAFE_MODE = "extra_safe_mode"
 
         fun createIntent(
             context: Context,
             portal: SchoolPortal,
             isDarkTheme: Boolean,
-            languageCode: String
+            languageCode: String,
+            safeMode: Boolean
         ): Intent {
             return Intent(context, ExamActivity::class.java).apply {
                 putExtra(EXTRA_PORTAL_URL, portal.url)
@@ -100,6 +97,7 @@ class ExamActivity : ComponentActivity() {
                 putExtra(EXTRA_CUSTOM_APP_SIGNATURE, portal.customAppSignature)
                 putExtra(EXTRA_DARK_THEME, isDarkTheme)
                 putExtra(EXTRA_LANGUAGE_CODE, languageCode)
+                putExtra(EXTRA_SAFE_MODE, safeMode)
             }
         }
     }

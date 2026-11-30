@@ -223,12 +223,14 @@ class MainActivity : ComponentActivity() {
                                 strings = strings,
                                 onToggleLanguage = { viewModel.toggleLanguage() },
                                 onToggleTheme = { viewModel.toggleTheme(systemIsDark) },
+                                onToggleSafeMode = { viewModel.setSafeMode(it) },
                                 onEnterExam = { portal ->
                                     val intent = ExamActivity.createIntent(
                                         context = this@MainActivity,
                                         portal = portal,
                                         isDarkTheme = isDarkTheme,
-                                        languageCode = uiState.language.code
+                                        languageCode = uiState.language.code,
+                                        safeMode = uiState.safeMode
                                     )
                                     startActivity(intent)
                                 },
@@ -313,6 +315,7 @@ private fun MainLauncherScaffold(
     strings: AppStrings,
     onToggleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
+    onToggleSafeMode: (Boolean) -> Unit,
     onEnterExam: (SchoolPortal) -> Unit,
     onSelectPortal: (String) -> Unit,
     onSavePortal: (String?, String, String, String, String, String) -> Unit,
@@ -394,7 +397,11 @@ private fun MainLauncherScaffold(
                         onOpenWhatsapp = onOpenWhatsapp
                     )
 
-                    MainTab.SETTINGS -> SettingsScreen(strings = strings)
+                    MainTab.SETTINGS -> SettingsScreen(
+                        strings = strings,
+                        safeMode = uiState.safeMode,
+                        onToggleSafeMode = onToggleSafeMode
+                    )
                 }
             }
         }

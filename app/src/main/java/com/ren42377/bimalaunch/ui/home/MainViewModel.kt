@@ -9,9 +9,14 @@ import com.ren42377.bimalaunch.data.model.AppThemeMode
 import com.ren42377.bimalaunch.data.model.SchoolPortal
 import com.ren42377.bimalaunch.data.repository.PortalRepository
 import com.ren42377.bimalaunch.data.repository.SettingsRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -24,7 +29,8 @@ data class MainUiState(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val language: AppLanguage = AppLanguage.ID,
     val portals: List<SchoolPortal> = emptyList(),
-    val selectedPortalId: String? = null
+    val selectedPortalId: String? = null,
+    val safeMode: Boolean = false
 ) {
     val selectedPortal: SchoolPortal?
         get() = portals.firstOrNull { it.id == selectedPortalId }
@@ -38,23 +44,40 @@ class MainViewModel(
     private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
+    private val safeModeOverride = MutableStateFlow<Boolean?>(null)
+
     val uiState: StateFlow<MainUiState> = combine(
         portalRepository.portals,
-        settingsRepository.settings
-    ) { portals, settings ->
+        settingsRepository.settings,
+        safeModeOverride
+    ) { portals, settings, safeModeOverrideValue ->
         MainUiState(
             isLoaded = true,
             hasCompletedOnboarding = settings.hasCompletedOnboarding,
             themeMode = settings.themeMode,
             language = settings.language,
             portals = portals,
-            selectedPortalId = settings.selectedPortalId
+            selectedPortalId = settings.selectedPortalId,
+            safeMode = safeModeOverrideValue ?: settings.safeMode
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = MainUiState()
     )
+
+    init {
+        viewModelScope.launch {
+            settingsRepository.settings
+                .map { it.safeMode }
+                .distinctUntilChanged()
+                .collect { persisted ->
+                    if (safeModeOverride.value == persisted) {
+                        safeModeOverride.value = null
+                    }
+                }
+        }
+    }
 
     fun completeOnboarding() {
         viewModelScope.launch {
@@ -93,6 +116,24 @@ class MainViewModel(
         }
         viewModelScope.launch {
             settingsRepository.setLanguage(next)
+        }
+    }
+
+    fun setSafeMode(enabled: Boolean) {
+        // Apply the new value immediately so entering the exam cannot read a stale
+        // value while the DataStore write is still in flight.
+        safeModeOverride.value = enabled
+        viewModelScope.launch {
+            try {
+                settingsRepository.setSafeMode(enabled)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                // Fall back to the persisted value when the write fails.
+                if (safeModeOverride.value == enabled) {
+                    safeModeOverride.value = null
+                }
+            }
         }
     }
 

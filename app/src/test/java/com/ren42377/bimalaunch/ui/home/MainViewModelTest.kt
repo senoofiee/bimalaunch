@@ -7,6 +7,7 @@ import com.ren42377.bimalaunch.data.model.SchoolPortal
 import com.ren42377.bimalaunch.data.repository.PortalRepository
 import com.ren42377.bimalaunch.data.repository.SettingsRepository
 import com.ren42377.bimalaunch.security.UrlSanitizer
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -156,10 +158,53 @@ class MainViewModelTest {
         job.cancel()
     }
 
+    @Test
+    fun safeModeDefaultsOffAndFollowsToggles() = runTest {
+        val repo = FakeStorage()
+        val viewModel = MainViewModel(repo, repo)
+        val job = launch { viewModel.uiState.collect() }
+        advanceUntilIdle()
+
+        // Safe Mode starts off so the visibility spoof is active by default.
+        assertFalse(viewModel.uiState.value.safeMode)
+
+        viewModel.setSafeMode(true)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.safeMode)
+
+        viewModel.setSafeMode(false)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.safeMode)
+        job.cancel()
+    }
+
+    @Test
+    fun safeModeAppliesBeforePersistenceCompletes() = runTest {
+        val repo = FakeStorage()
+        val writeGate = CompletableDeferred<Unit>()
+        repo.safeModeWriteGate = writeGate
+        val viewModel = MainViewModel(repo, repo)
+        val job = launch { viewModel.uiState.collect() }
+        advanceUntilIdle()
+
+        viewModel.setSafeMode(true)
+        runCurrent()
+
+        // The UI reflects the toggle while the DataStore write is still pending.
+        assertTrue(viewModel.uiState.value.safeMode)
+
+        writeGate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.safeMode)
+        job.cancel()
+    }
+
     private class FakeStorage : PortalRepository, SettingsRepository {
         private val portalsFlow = MutableStateFlow<List<SchoolPortal>>(emptyList())
         private val settingsFlow = MutableStateFlow(AppSettings())
         private var counter = 0
+
+        var safeModeWriteGate: CompletableDeferred<Unit>? = null
 
         override val portals: Flow<List<SchoolPortal>> = portalsFlow
         override val settings: Flow<AppSettings> = settingsFlow
@@ -225,6 +270,12 @@ class MainViewModelTest {
 
         override suspend fun setSelectedPortalId(portalId: String?) {
             settingsFlow.value = settingsFlow.value.copy(selectedPortalId = portalId)
+        }
+
+        override suspend fun setSafeMode(enabled: Boolean) {
+            safeModeWriteGate?.await()
+            safeModeWriteGate = null
+            settingsFlow.value = settingsFlow.value.copy(safeMode = enabled)
         }
     }
 }

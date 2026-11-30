@@ -40,4 +40,6 @@ interface SettingsRepository {
     suspend fun setLanguage(language: AppLanguage)
 
     suspend fun setSelectedPortalId(portalId: String?)
+
+    suspend fun setSafeMode(enabled: Boolean)
 }

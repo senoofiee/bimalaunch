@@ -60,6 +60,7 @@ fun ExamWebViewScreen(
     launchUrl: String,
     customUserAgent: String,
     customAppSignature: String,
+    safeMode: Boolean,
     strings: AppStrings,
     onWebViewCreated: (WebView) -> Unit,
     onExitExam: () -> Unit
@@ -95,6 +96,16 @@ fun ExamWebViewScreen(
         // Consume system back button and gestures so navigating back has no effect in exam mode.
     }
 
+    val visibilitySpoofScript = remember(safeMode) {
+        if (safeMode) null else VISIBILITY_SPOOF_SCRIPT
+    }
+
+    val documentStartScript = remember(visibilitySpoofScript, appSignatureShimScript) {
+        listOfNotNull(visibilitySpoofScript, appSignatureShimScript)
+            .joinToString(separator = "\n")
+            .ifEmpty { null }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -119,12 +130,12 @@ fun ExamWebViewScreen(
                         }
                     }
 
-                    if (appSignatureShimScript != null &&
+                    if (documentStartScript != null &&
                         WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
                     ) {
                         WebViewCompat.addDocumentStartJavaScript(
                             this,
-                            appSignatureShimScript,
+                            documentStartScript,
                             setOf("*")
                         )
                     }
@@ -136,8 +147,11 @@ fun ExamWebViewScreen(
                             favicon: android.graphics.Bitmap?
                         ) {
                             hasMainFrameError = false
-                            if (appSignatureShimScript != null) {
-                                view?.evaluateJavascript(appSignatureShimScript, null)
+                            // DOCUMENT_START_SCRIPT is the reliable early injection point.
+                            // This fallback is best effort for WebView providers without it
+                            // and may run after the page has registered its own listeners.
+                            documentStartScript?.let { script ->
+                                view?.evaluateJavascript(script, null)
                             }
                         }
 
@@ -155,7 +169,8 @@ fun ExamWebViewScreen(
                     addJavascriptInterface(
                         WebAppInterface(
                             activity = activity,
-                            customAppSignature = trimmedAppSignature
+                            customAppSignature = trimmedAppSignature,
+                            safeMode = safeMode
                         ),
                         "JSBridge"
                     )
@@ -259,3 +274,99 @@ fun ExamWebViewScreen(
         }
     }
 }
+
+/**
+ * Injected only while Safe Mode is off. Makes the exam portal believe the user never
+ * leaves the app: visibility always reads "visible", focus checks always succeed, and
+ * leave-detection events are filtered before they reach portal handlers.
+ *
+ * Each override is isolated so one failure does not skip the others. The guard flag is
+ * set only after all attempts, keeping re-injection idempotent without suppressing the
+ * remaining overrides. Only window-level blur is filtered, so element-level focus
+ * handlers such as form validation keep working.
+ */
+private val VISIBILITY_SPOOF_SCRIPT =
+    """
+    (function() {
+      if (window.__bimaVisibilitySpoof) {
+        return;
+      }
+
+      try {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: function() { return "visible"; }
+        });
+      } catch (e) {}
+      try {
+        Object.defineProperty(document, "webkitVisibilityState", {
+          configurable: true,
+          get: function() { return "visible"; }
+        });
+      } catch (e) {}
+      try {
+        Object.defineProperty(document, "hidden", {
+          configurable: true,
+          get: function() { return false; }
+        });
+      } catch (e) {}
+      try {
+        Object.defineProperty(document, "webkitHidden", {
+          configurable: true,
+          get: function() { return false; }
+        });
+      } catch (e) {}
+      try {
+        document.hasFocus = function() { return true; };
+      } catch (e) {}
+
+      function filterEvents(target, filteredTypes) {
+        try {
+          var original = target.addEventListener;
+          target.addEventListener = function(type, listener, options) {
+            if (filteredTypes[String(type).toLowerCase()]) {
+              return;
+            }
+            return original.call(target, type, listener, options);
+          };
+        } catch (e) {}
+      }
+
+      filterEvents(window, {
+        visibilitychange: true,
+        webkitvisibilitychange: true,
+        blur: true,
+        pagehide: true,
+        freeze: true
+      });
+      filterEvents(document, {
+        visibilitychange: true,
+        webkitvisibilitychange: true,
+        freeze: true
+      });
+
+      try {
+        Object.defineProperty(window, "onblur", {
+          configurable: true,
+          get: function() { return null; },
+          set: function() {}
+        });
+      } catch (e) {}
+      try {
+        Object.defineProperty(window, "onpagehide", {
+          configurable: true,
+          get: function() { return null; },
+          set: function() {}
+        });
+      } catch (e) {}
+      try {
+        Object.defineProperty(document, "onvisibilitychange", {
+          configurable: true,
+          get: function() { return null; },
+          set: function() {}
+        });
+      } catch (e) {}
+
+      window.__bimaVisibilitySpoof = true;
+    })();
+    """.trimIndent()
