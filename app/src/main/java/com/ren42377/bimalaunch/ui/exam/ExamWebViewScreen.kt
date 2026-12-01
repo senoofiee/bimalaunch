@@ -101,7 +101,7 @@ fun ExamWebViewScreen(
     }
 
     val documentStartScript = remember(visibilitySpoofScript, appSignatureShimScript) {
-        listOfNotNull(visibilitySpoofScript, appSignatureShimScript)
+        listOfNotNull(TEXT_SELECTION_SCRIPT, visibilitySpoofScript, appSignatureShimScript)
             .joinToString(separator = "\n")
             .ifEmpty { null }
     }
@@ -119,6 +119,7 @@ fun ExamWebViewScreen(
                     settings.domStorageEnabled = true
                     settings.useWideViewPort = true
                     settings.loadWithOverviewMode = true
+                    isLongClickable = true
                     val trimmedUa = customUserAgent.trim()
                     if (trimmedUa.isNotEmpty()) {
                         settings.userAgentString = if (
@@ -141,6 +142,10 @@ fun ExamWebViewScreen(
                     }
 
                     webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            view?.evaluateJavascript(TEXT_SELECTION_SCRIPT, null)
+                        }
+
                         override fun onPageStarted(
                             view: WebView?,
                             url: String?,
@@ -274,6 +279,39 @@ fun ExamWebViewScreen(
         }
     }
 }
+
+private val TEXT_SELECTION_SCRIPT =
+    """
+    (function() {
+      var styleId = "__bimalaunch_text_selection";
+      var styleText = "html body, html body * { " +
+        "-webkit-user-select: text !important; " +
+        "user-select: text !important; " +
+        "-webkit-touch-callout: default !important; }";
+
+      function enableTextSelection() {
+        var parent = document.head || document.documentElement;
+        if (!parent) {
+          return;
+        }
+
+        var style = document.getElementById(styleId);
+        if (!style) {
+          style = document.createElement("style");
+          style.id = styleId;
+          style.textContent = styleText;
+        }
+
+        if (style.parentNode !== parent ||
+            (document.readyState !== "loading" && parent.lastElementChild !== style)) {
+          parent.appendChild(style);
+        }
+      }
+
+      enableTextSelection();
+      document.addEventListener("DOMContentLoaded", enableTextSelection, { once: true });
+    })();
+    """.trimIndent()
 
 /**
  * Injected only while Safe Mode is off. Makes the exam portal believe the user never
