@@ -3,6 +3,7 @@ package com.ren42377.bimalaunch.ui.theme
 import android.app.Activity
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -43,6 +44,7 @@ private val DarkMaterialScheme = darkColorScheme(
 @Composable
 fun BimaLaunchTheme(
     darkTheme: Boolean = false,
+    updateSystemBars: Boolean = true,
     content: @Composable () -> Unit
 ) {
     // Drives theme transitions with a single scalar animation and static Material colorScheme
@@ -60,7 +62,7 @@ fun BimaLaunchTheme(
     val materialScheme = if (darkTheme) DarkMaterialScheme else LightMaterialScheme
 
     val view = LocalView.current
-    if (!view.isInEditMode) {
+    if (updateSystemBars && !view.isInEditMode) {
         LaunchedEffect(darkTheme, view) {
             val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
             val insetsController = WindowCompat.getInsetsController(window, view)
@@ -75,9 +77,13 @@ fun BimaLaunchTheme(
     ) {
         MaterialTheme(
             colorScheme = materialScheme,
-            typography = BimaTypography,
-            content = content
-        )
+            typography = BimaTypography
+        ) {
+            CompositionLocalProvider(
+                LocalContentColor provides animatedColors.textPrimary,
+                content = content
+            )
+        }
     }
 }
 

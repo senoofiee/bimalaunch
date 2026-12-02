@@ -59,7 +59,18 @@ data class AppStrings(
     val examExitTitle: String,
     val examExitMessage: String,
     val examExitConfirm: String,
-    val linkOpenFailed: String
+    val linkOpenFailed: String,
+    val settingsAiProvidersLabel: String,
+    val settingsAiProvidersEmpty: String,
+    val settingsAddProviderButton: String,
+    val settingsModelSingular: String,
+    val settingsModelPlural: String,
+    val settingsReadyBadge: String,
+    val settingsNoAuthBadge: String,
+    val settingsNeedsCredentialsBadge: String,
+    val overlayCopiedToast: String,
+    val overlayPhotoPickerError: String,
+    val overlayVolumeUpHint: String
 ) {
     companion object {
         private val indonesian = AppStrings(
@@ -116,7 +127,18 @@ data class AppStrings(
             examExitTitle = "Keluar dari ujian?",
             examExitMessage = "Pastikan sesi ujian Anda sudah selesai sebelum meninggalkan halaman ini.",
             examExitConfirm = "Keluar",
-            linkOpenFailed = "Tidak dapat membuka tautan di perangkat ini"
+            linkOpenFailed = "Tidak dapat membuka tautan di perangkat ini",
+            settingsAiProvidersLabel = "PENYEDIA AI",
+            settingsAiProvidersEmpty = "Belum ada penyedia AI. Tambahkan akun atau endpoint API agar Float AI di halaman ujian siap dipakai.",
+            settingsAddProviderButton = "Tambah Penyedia",
+            settingsModelSingular = "model",
+            settingsModelPlural = "model",
+            settingsReadyBadge = "Siap",
+            settingsNoAuthBadge = "Tanpa autentikasi",
+            settingsNeedsCredentialsBadge = "Butuh kredensial",
+            overlayCopiedToast = "Disalin",
+            overlayPhotoPickerError = "Pemilih foto tidak tersedia di mode ujian ini.",
+            overlayVolumeUpHint = "Tekan Volume Up saat di ujian untuk membuka Float AI."
         )
 
         private val english = AppStrings(
@@ -173,7 +195,18 @@ data class AppStrings(
             examExitTitle = "Exit exam?",
             examExitMessage = "Make sure your exam session is finished before leaving this screen.",
             examExitConfirm = "Exit",
-            linkOpenFailed = "Unable to open link on this device"
+            linkOpenFailed = "Unable to open link on this device",
+            settingsAiProvidersLabel = "AI PROVIDERS",
+            settingsAiProvidersEmpty = "No AI providers yet. Add an account or API endpoint so Float AI inside the exam view is ready.",
+            settingsAddProviderButton = "Add Provider",
+            settingsModelSingular = "model",
+            settingsModelPlural = "models",
+            settingsReadyBadge = "Ready",
+            settingsNoAuthBadge = "No auth",
+            settingsNeedsCredentialsBadge = "Needs credentials",
+            overlayCopiedToast = "Copied",
+            overlayPhotoPickerError = "Photo picker is unavailable in this exam mode.",
+            overlayVolumeUpHint = "Press Volume Up inside exam mode to open Float AI."
         )
 
         fun forLanguage(language: AppLanguage): AppStrings {

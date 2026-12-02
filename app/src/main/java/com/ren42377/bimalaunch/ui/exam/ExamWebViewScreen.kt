@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.ren42377.bimalaunch.R
+import com.ren42377.bimalaunch.ai.chat.ChatController
+import com.ren42377.bimalaunch.ai.tools.WebViewCaptureResult
+import com.ren42377.bimalaunch.ai.tools.WebViewToolsHost
 import com.ren42377.bimalaunch.bridge.WebAppInterface
 import com.ren42377.bimalaunch.ui.strings.AppStrings
 import com.ren42377.bimalaunch.ui.theme.BimaTheme
@@ -62,12 +66,35 @@ fun ExamWebViewScreen(
     customAppSignature: String,
     safeMode: Boolean,
     strings: AppStrings,
+    chatController: ChatController,
+    overlayState: InWebViewFloatOverlayState,
+    onPickImages: () -> Unit,
     onWebViewCreated: (WebView) -> Unit,
     onExitExam: () -> Unit
 ) {
     val colors = BimaTheme.colors
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var hasMainFrameError by remember { mutableStateOf(false) }
+
+    val webViewHost = remember(overlayState, activity) {
+        object : WebViewToolsHost {
+            override suspend fun captureWebViewScreenshot(): WebViewCaptureResult? {
+                val webView = webViewRef ?: return null
+                return overlayState.withHiddenForCapture {
+                    WebViewCaptureHelper.captureJpeg(webView, activity.window)
+                }
+            }
+        }
+    }
+
+    DisposableEffect(chatController, webViewHost) {
+        chatController.webViewHost = webViewHost
+        onDispose {
+            if (chatController.webViewHost === webViewHost) {
+                chatController.webViewHost = null
+            }
+        }
+    }
 
     val trimmedAppSignature = customAppSignature.trim()
     val appSignatureShimScript = remember(trimmedAppSignature) {
@@ -277,6 +304,17 @@ fun ExamWebViewScreen(
                 }
             }
         }
+
+        InWebViewFloatOverlay(
+            state = overlayState,
+            copiedToastText = strings.overlayCopiedToast,
+            captureWebViewBitmap = {
+                val webView = webViewRef ?: return@InWebViewFloatOverlay null
+                WebViewCaptureHelper.captureBitmap(webView, activity.window)
+            },
+            onPickImages = onPickImages,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 

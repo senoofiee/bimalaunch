@@ -2,23 +2,59 @@ package com.ren42377.bimalaunch
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.view.KeyEvent
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.SideEffect
+import com.ren42377.bimalaunch.ai.chat.ChatController
 import com.ren42377.bimalaunch.bridge.ExamPinningState
 import com.ren42377.bimalaunch.data.model.AppLanguage
 import com.ren42377.bimalaunch.data.model.SchoolPortal
 import com.ren42377.bimalaunch.security.UrlSanitizer
 import com.ren42377.bimalaunch.ui.exam.ExamWebViewScreen
+import com.ren42377.bimalaunch.ui.exam.InWebViewFloatOverlayState
+import com.ren42377.bimalaunch.ui.exam.rememberInWebViewFloatOverlayState
 import com.ren42377.bimalaunch.ui.strings.AppStrings
 import com.ren42377.bimalaunch.ui.theme.BimaLaunchTheme
 
 /**
  * Isolated second activity dedicated to running the CBT exam WebView with JSBridge,
- * custom User-Agent, and custom AppSignature support.
+ * custom User-Agent, custom AppSignature support, and the Volume Up-activated Float AI overlay.
  */
 class ExamActivity : ComponentActivity() {
+
+    private val chatController: ChatController by lazy {
+        (application as BimaLaunchApplication).container.chatController
+    }
+
+    private var floatOverlayState: InWebViewFloatOverlayState? = null
+    private var consumeNextVolumeUpRelease = false
+    private var unavailablePickerMessage = ""
+
+    private val photoPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(8)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            chatController.importAttachments(uris)
+        }
+    }
+
+    private val legacyImagePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val uris = extractUrisFromIntent(result.data)
+            if (uris.isNotEmpty()) {
+                chatController.importAttachments(uris)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -45,8 +81,15 @@ class ExamActivity : ComponentActivity() {
         }
 
         val strings = AppStrings.forLanguage(language)
+        unavailablePickerMessage = strings.overlayPhotoPickerError
 
         setContent {
+            val overlayState = rememberInWebViewFloatOverlayState(chatController)
+            SideEffect {
+                floatOverlayState = overlayState
+                unavailablePickerMessage = strings.overlayPhotoPickerError
+            }
+
             BimaLaunchTheme(darkTheme = isDarkTheme) {
                 ExamWebViewScreen(
                     activity = this@ExamActivity,
@@ -55,14 +98,53 @@ class ExamActivity : ComponentActivity() {
                     customAppSignature = customAppSignature,
                     safeMode = safeMode,
                     strings = strings,
+                    chatController = chatController,
+                    overlayState = overlayState,
+                    onPickImages = ::launchImagePicker,
                     onWebViewCreated = { },
                     onExitExam = {
+                        overlayState.dismissImmediate()
                         ExamPinningState.unpin(this@ExamActivity, safeMode)
                         finish()
                     }
                 )
             }
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+            val state = floatOverlayState
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.repeatCount == 0 && state != null && state.canSummonFromHidden()) {
+                    consumeNextVolumeUpRelease = true
+                    state.showFromHidden()
+                    return true
+                }
+                if (consumeNextVolumeUpRelease) {
+                    return true
+                }
+            } else if (event.action == KeyEvent.ACTION_UP) {
+                if (consumeNextVolumeUpRelease) {
+                    consumeNextVolumeUpRelease = false
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onPause() {
+        consumeNextVolumeUpRelease = false
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            chatController.stop()
+        }
+        floatOverlayState = null
+        super.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -72,6 +154,37 @@ class ExamActivity : ComponentActivity() {
         if (hasFocus) {
             ExamPinningState.applyImmersiveMode(this)
         }
+    }
+
+    private fun launchImagePicker() {
+        try {
+            photoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        } catch (_: Exception) {
+            try {
+                val fallback = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    type = "image/*"
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
+                legacyImagePickerLauncher.launch(fallback)
+            } catch (_: Exception) {
+                Toast.makeText(this, unavailablePickerMessage, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun extractUrisFromIntent(data: Intent?): List<Uri> {
+        if (data == null) return emptyList()
+        val collected = linkedSetOf<Uri>()
+        data.clipData?.let { clip ->
+            for (index in 0 until clip.itemCount) {
+                clip.getItemAt(index)?.uri?.let { collected += it }
+            }
+        }
+        data.data?.let { collected += it }
+        return collected.toList()
     }
 
     companion object {

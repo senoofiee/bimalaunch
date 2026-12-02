@@ -56,7 +56,8 @@
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="false"
             android:label="@string/app_name"
-            android:theme="@style/Theme.BimaLaunch" />
+            android:theme="@style/Theme.BimaLaunch"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 
 </manifest>

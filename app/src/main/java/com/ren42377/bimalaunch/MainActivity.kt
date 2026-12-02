@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -45,7 +46,12 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.ren42377.bimalaunch.ai.chat.ChatController
+import com.ren42377.bimalaunch.ai.chat.Protocol
+import com.ren42377.bimalaunch.ai.chat.ProviderConfig
 import com.ren42377.bimalaunch.data.model.SchoolPortal
+import com.ren42377.bimalaunch.ui.ai.ProtocolChooserDialog
+import com.ren42377.bimalaunch.ui.ai.ProviderEditorScreen
 import com.ren42377.bimalaunch.ui.components.BrandHeader
 import com.ren42377.bimalaunch.ui.components.DecorativeBackground
 import com.ren42377.bimalaunch.ui.components.FloatingBottomBar
@@ -80,12 +86,44 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
+            val chatController = remember {
+                (application as BimaLaunchApplication).container.chatController
+            }
+            val chatState by chatController.state.collectAsState()
             val uiState by viewModel.uiState.collectAsState()
             val systemIsDark = isSystemInDarkTheme()
             val isDarkTheme = uiState.themeMode.resolveDarkTheme(systemIsDark)
             val strings = AppStrings.forLanguage(uiState.language)
             val currentStrings by rememberUpdatedState(strings)
             var onboardingStepIndex by rememberSaveable { mutableIntStateOf(0) }
+            var activeTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
+            var showProtocolChooser by rememberSaveable { mutableStateOf(false) }
+            var editorProtocolName by rememberSaveable { mutableStateOf<String?>(null) }
+            var editorExistingProviderId by rememberSaveable { mutableStateOf<String?>(null) }
+            val editorTarget = editorProtocolName?.let { protocolName ->
+                val protocol = Protocol.entries.find { it.name == protocolName } ?: return@let null
+                val existingId = editorExistingProviderId
+                val existing = existingId?.let { id -> chatState.providers.find { it.id == id } }
+                if (existingId != null && existing == null) {
+                    null
+                } else {
+                    ProviderEditorTarget(protocol, existing)
+                }
+            }
+            var lastEditorTarget by remember { mutableStateOf<ProviderEditorTarget?>(null) }
+            if (editorTarget != null) {
+                lastEditorTarget = editorTarget
+            }
+
+            fun closeProviderEditor() {
+                editorProtocolName = null
+                editorExistingProviderId = null
+            }
+
+            BackHandler(enabled = editorTarget != null) {
+                chatController.cancelOAuthLogin()
+                closeProviderEditor()
+            }
 
             val jsonImportLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument()
@@ -142,6 +180,7 @@ class MainActivity : ComponentActivity() {
                 val rootStage = when {
                     !uiState.isLoaded -> RootStage.LOADING
                     !uiState.hasCompletedOnboarding -> RootStage.ONBOARDING
+                    editorTarget != null -> RootStage.PROVIDER_EDITOR
                     else -> RootStage.MAIN
                 }
 
@@ -219,8 +258,18 @@ class MainActivity : ComponentActivity() {
                         RootStage.MAIN -> {
                             MainLauncherScaffold(
                                 uiState = uiState,
+                                activeTab = activeTab,
+                                onSelectTab = { activeTab = it },
                                 isDarkTheme = isDarkTheme,
                                 strings = strings,
+                                providers = chatState.providers,
+                                hasProviderApiKey = { chatController.hasApiKey(it) },
+                                hasProviderCredentials = { chatController.hasCredentials(it) },
+                                onAddProvider = { showProtocolChooser = true },
+                                onEditProvider = { provider ->
+                                    editorProtocolName = provider.protocol.name
+                                    editorExistingProviderId = provider.id
+                                },
                                 onToggleLanguage = { viewModel.toggleLanguage() },
                                 onToggleTheme = { viewModel.toggleTheme(systemIsDark) },
                                 onToggleSafeMode = { viewModel.setSafeMode(it) },
@@ -257,8 +306,39 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         }
+
+                        RootStage.PROVIDER_EDITOR -> {
+                            val target = editorTarget ?: lastEditorTarget
+                            if (target != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .statusBarsPadding()
+                                ) {
+                                    ProviderEditorScreen(
+                                        chat = chatController,
+                                        protocol = target.protocol,
+                                        existing = target.existing,
+                                        onBack = { closeProviderEditor() },
+                                        onSaved = { closeProviderEditor() },
+                                        onDeleted = { closeProviderEditor() }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
+
+                    if (showProtocolChooser) {
+                        ProtocolChooserDialog(
+                            onSelect = { protocol ->
+                                showProtocolChooser = false
+                                editorProtocolName = protocol.name
+                                editorExistingProviderId = null
+                            },
+                            onDismiss = { showProtocolChooser = false }
+                        )
+                    }
                 }
             }
         }
@@ -305,14 +385,27 @@ class MainActivity : ComponentActivity() {
 private enum class RootStage {
     LOADING,
     ONBOARDING,
-    MAIN
+    MAIN,
+    PROVIDER_EDITOR
 }
+
+private data class ProviderEditorTarget(
+    val protocol: Protocol,
+    val existing: ProviderConfig?
+)
 
 @Composable
 private fun MainLauncherScaffold(
     uiState: MainUiState,
+    activeTab: MainTab,
+    onSelectTab: (MainTab) -> Unit,
     isDarkTheme: Boolean,
     strings: AppStrings,
+    providers: List<ProviderConfig>,
+    hasProviderApiKey: (String) -> Boolean,
+    hasProviderCredentials: (ProviderConfig) -> Boolean,
+    onAddProvider: () -> Unit,
+    onEditProvider: (ProviderConfig) -> Unit,
     onToggleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
     onToggleSafeMode: (Boolean) -> Unit,
@@ -324,7 +417,6 @@ private fun MainLauncherScaffold(
     onOpenGithub: () -> Unit,
     onOpenWhatsapp: () -> Unit
 ) {
-    var activeTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var showBottomBar by remember { mutableStateOf(false) }
     var playHomeEntrance by rememberSaveable { mutableStateOf(true) }
     var showPortalDialog by remember { mutableStateOf(false) }
@@ -400,7 +492,12 @@ private fun MainLauncherScaffold(
                     MainTab.SETTINGS -> SettingsScreen(
                         strings = strings,
                         safeMode = uiState.safeMode,
-                        onToggleSafeMode = onToggleSafeMode
+                        providers = providers,
+                        hasProviderApiKey = hasProviderApiKey,
+                        hasProviderCredentials = hasProviderCredentials,
+                        onToggleSafeMode = onToggleSafeMode,
+                        onAddProvider = onAddProvider,
+                        onEditProvider = onEditProvider
                     )
                 }
             }
@@ -429,7 +526,7 @@ private fun MainLauncherScaffold(
                 strings = strings,
                 onSelectTab = {
                     playHomeEntrance = false
-                    activeTab = it
+                    onSelectTab(it)
                 }
             )
         }
