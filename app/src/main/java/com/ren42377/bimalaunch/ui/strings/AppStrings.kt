@@ -70,7 +70,21 @@ data class AppStrings(
     val settingsNeedsCredentialsBadge: String,
     val overlayCopiedToast: String,
     val overlayPhotoPickerError: String,
-    val overlayVolumeUpHint: String
+    val overlayVolumeUpHint: String,
+    val settingsAutoLabel: String,
+    val settingsAutoModeTitle: String,
+    val settingsAutoModeStableDesc: String,
+    val settingsAutoModeBalanceDesc: String,
+    val settingsAutoModeFastDesc: String,
+    val settingsAutoVisionModelTitle: String,
+    val settingsAutoAnswerModelTitle: String,
+    val settingsAutoRuntimeTitle: String,
+    val settingsAutoThreadsTitle: String,
+    val settingsAutoPickVisionTitle: String,
+    val settingsAutoPickAnswerTitle: String,
+    val settingsAutoNoVisionModels: String,
+    val settingsAutoNoAnswerModels: String,
+    val settingsAutoFastDisabledNotice: String
 ) {
     companion object {
         private val indonesian = AppStrings(
@@ -138,7 +152,21 @@ data class AppStrings(
             settingsNeedsCredentialsBadge = "Butuh kredensial",
             overlayCopiedToast = "Disalin",
             overlayPhotoPickerError = "Pemilih foto tidak tersedia di mode ujian ini.",
-            overlayVolumeUpHint = "Tekan Volume Up saat di ujian untuk membuka Float AI."
+            overlayVolumeUpHint = "Tekan Volume Up saat di ujian untuk membuka Float AI.",
+            settingsAutoLabel = "AUTO",
+            settingsAutoModeTitle = "Auto Mode",
+            settingsAutoModeStableDesc = "Stable: ambil 3 posisi screenshot + deteksi UI, transkripsi lewat model Vision lalu jawab lewat model Jawaban.",
+            settingsAutoModeBalanceDesc = "Balance: ambil 1 sampai 3 screenshot + deteksi UI, langsung tentukan jawaban dengan satu model Vision.",
+            settingsAutoModeFastDesc = "Fast: ambil teks dan gambar soal langsung dari halaman Bimasoft secara batch lalu klik jawaban otomatis.",
+            settingsAutoVisionModelTitle = "Model AI Vision",
+            settingsAutoAnswerModelTitle = "Model AI Jawaban",
+            settingsAutoRuntimeTitle = "Runtime Deteksi",
+            settingsAutoThreadsTitle = "Jumlah Thread CPU",
+            settingsAutoPickVisionTitle = "Pilih Model AI Vision",
+            settingsAutoPickAnswerTitle = "Pilih Model AI Jawaban",
+            settingsAutoNoVisionModels = "Belum ada model berfitur gambar dengan kredensial aktif.",
+            settingsAutoNoAnswerModels = "Belum ada model AI dengan kredensial aktif.",
+            settingsAutoFastDisabledNotice = "Mode Fast dinonaktifkan saat Safe Mode aktif."
         )
 
         private val english = AppStrings(
@@ -206,7 +234,21 @@ data class AppStrings(
             settingsNeedsCredentialsBadge = "Needs credentials",
             overlayCopiedToast = "Copied",
             overlayPhotoPickerError = "Photo picker is unavailable in this exam mode.",
-            overlayVolumeUpHint = "Press Volume Up inside exam mode to open Float AI."
+            overlayVolumeUpHint = "Press Volume Up inside exam mode to open Float AI.",
+            settingsAutoLabel = "AUTO",
+            settingsAutoModeTitle = "Auto Mode",
+            settingsAutoModeStableDesc = "Stable: captures 3 scroll screenshots + UI detection, transcribes via Vision model then solves with Answer model.",
+            settingsAutoModeBalanceDesc = "Balance: captures 1 to 3 screenshots + UI detection and solves directly with a single Vision model.",
+            settingsAutoModeFastDesc = "Fast: scrapes Bimasoft question batches directly from the page and taps detected answers sequentially.",
+            settingsAutoVisionModelTitle = "AI Vision Model",
+            settingsAutoAnswerModelTitle = "AI Answer Model",
+            settingsAutoRuntimeTitle = "Detector Runtime",
+            settingsAutoThreadsTitle = "CPU Threads",
+            settingsAutoPickVisionTitle = "Select AI Vision Model",
+            settingsAutoPickAnswerTitle = "Select AI Answer Model",
+            settingsAutoNoVisionModels = "No image-capable model with active credentials found.",
+            settingsAutoNoAnswerModels = "No AI model with active credentials found.",
+            settingsAutoFastDisabledNotice = "Fast mode is disabled while Safe Mode is enabled."
         )
 
         fun forLanguage(language: AppLanguage): AppStrings {

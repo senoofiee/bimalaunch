@@ -46,6 +46,11 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.ren42377.bimalaunch.ai.auto.AutoController
+import com.ren42377.bimalaunch.ai.auto.AutoMode
+import com.ren42377.bimalaunch.ai.auto.AutoModelOption
+import com.ren42377.bimalaunch.ai.auto.AutoModelResolver
+import com.ren42377.bimalaunch.ai.auto.AutoSettings
 import com.ren42377.bimalaunch.ai.chat.ChatController
 import com.ren42377.bimalaunch.ai.chat.Protocol
 import com.ren42377.bimalaunch.ai.chat.ProviderConfig
@@ -89,8 +94,18 @@ class MainActivity : ComponentActivity() {
             val chatController = remember {
                 (application as BimaLaunchApplication).container.chatController
             }
+            val autoController = remember {
+                (application as BimaLaunchApplication).container.autoController
+            }
             val chatState by chatController.state.collectAsState()
+            val autoSettings by autoController.settings.collectAsState()
             val uiState by viewModel.uiState.collectAsState()
+
+            LaunchedEffect(uiState.isLoaded, uiState.safeMode, autoSettings.mode) {
+                if (uiState.isLoaded && uiState.safeMode && autoSettings.mode == AutoMode.FAST) {
+                    autoController.setAutoMode(AutoMode.BALANCE, safeMode = false)
+                }
+            }
             val systemIsDark = isSystemInDarkTheme()
             val isDarkTheme = uiState.themeMode.resolveDarkTheme(systemIsDark)
             val strings = AppStrings.forLanguage(uiState.language)
@@ -256,6 +271,20 @@ class MainActivity : ComponentActivity() {
                         }
 
                         RootStage.MAIN -> {
+                            val resolvedVision = remember(autoSettings.visionModel, chatState) {
+                                AutoModelResolver.resolveVisionModel(
+                                    preferred = autoSettings.visionModel,
+                                    chatState = chatState,
+                                    hasCredentials = chatController::hasCredentials
+                                )
+                            }
+                            val resolvedAnswer = remember(autoSettings.answerModel, chatState) {
+                                AutoModelResolver.resolveAnswerModel(
+                                    preferred = autoSettings.answerModel,
+                                    chatState = chatState,
+                                    hasCredentials = chatController::hasCredentials
+                                )
+                            }
                             MainLauncherScaffold(
                                 uiState = uiState,
                                 activeTab = activeTab,
@@ -265,6 +294,10 @@ class MainActivity : ComponentActivity() {
                                 providers = chatState.providers,
                                 hasProviderApiKey = { chatController.hasApiKey(it) },
                                 hasProviderCredentials = { chatController.hasCredentials(it) },
+                                autoController = autoController,
+                                autoSettings = autoSettings,
+                                resolvedAutoVisionModel = resolvedVision,
+                                resolvedAutoAnswerModel = resolvedAnswer,
                                 onAddProvider = { showProtocolChooser = true },
                                 onEditProvider = { provider ->
                                     editorProtocolName = provider.protocol.name
@@ -272,7 +305,12 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onToggleLanguage = { viewModel.toggleLanguage() },
                                 onToggleTheme = { viewModel.toggleTheme(systemIsDark) },
-                                onToggleSafeMode = { viewModel.setSafeMode(it) },
+                                onToggleSafeMode = { enabled ->
+                                    viewModel.setSafeMode(enabled)
+                                    if (enabled && autoSettings.mode == AutoMode.FAST) {
+                                        autoController.setAutoMode(AutoMode.BALANCE, safeMode = enabled)
+                                    }
+                                },
                                 onEnterExam = { portal ->
                                     val intent = ExamActivity.createIntent(
                                         context = this@MainActivity,
@@ -404,6 +442,10 @@ private fun MainLauncherScaffold(
     providers: List<ProviderConfig>,
     hasProviderApiKey: (String) -> Boolean,
     hasProviderCredentials: (ProviderConfig) -> Boolean,
+    autoController: AutoController,
+    autoSettings: AutoSettings,
+    resolvedAutoVisionModel: AutoModelOption?,
+    resolvedAutoAnswerModel: AutoModelOption?,
     onAddProvider: () -> Unit,
     onEditProvider: (ProviderConfig) -> Unit,
     onToggleLanguage: () -> Unit,
@@ -491,13 +533,26 @@ private fun MainLauncherScaffold(
 
                     MainTab.SETTINGS -> SettingsScreen(
                         strings = strings,
+                        isDarkTheme = isDarkTheme,
                         safeMode = uiState.safeMode,
                         providers = providers,
                         hasProviderApiKey = hasProviderApiKey,
                         hasProviderCredentials = hasProviderCredentials,
+                        autoSettings = autoSettings,
+                        resolvedAutoVisionModel = resolvedAutoVisionModel,
+                        resolvedAutoAnswerModel = resolvedAutoAnswerModel,
                         onToggleSafeMode = onToggleSafeMode,
                         onAddProvider = onAddProvider,
-                        onEditProvider = onEditProvider
+                        onEditProvider = onEditProvider,
+                        onSelectAutoMode = { autoController.setAutoMode(it, safeMode = uiState.safeMode) },
+                        onSelectAutoVisionModel = { providerId, modelId ->
+                            autoController.setVisionModel(providerId, modelId)
+                        },
+                        onSelectAutoAnswerModel = { providerId, modelId ->
+                            autoController.setAnswerModel(providerId, modelId)
+                        },
+                        onSelectAutoRuntime = { autoController.setRuntime(it) },
+                        onSelectAutoThreads = { autoController.setCpuThreads(it) }
                     )
                 }
             }

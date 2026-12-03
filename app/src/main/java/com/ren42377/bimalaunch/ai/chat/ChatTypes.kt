@@ -70,7 +70,8 @@ data class OAuthTokenBundle(
 data class ProviderRequestContext(
     val apiKey: String? = null,
     val oauth: OAuthTokenBundle? = null,
-    val conversationId: String = "default"
+    val conversationId: String = "default",
+    val systemPromptOverride: String? = null
 )
 
 @Serializable

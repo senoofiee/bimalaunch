@@ -6,11 +6,12 @@ internal enum class Panel {
     Bubble,
     Menu,
     Chat,
-    Google
+    Google,
+    Auto
 }
 
 internal const val BUBBLE_REST_ALPHA = 1f
-internal const val BUBBLE_IDLE_ALPHA = 1f
+internal const val BUBBLE_IDLE_ALPHA = 0.5f
 
 internal fun bubbleAlphaForIdle(idle: Boolean): Float =
     if (idle) BUBBLE_IDLE_ALPHA else BUBBLE_REST_ALPHA

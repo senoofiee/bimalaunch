@@ -128,6 +128,22 @@ class ChatController(private val context: Context, private val scope: CoroutineS
 
     fun hasCredentials(provider: ProviderConfig): Boolean = storage.hasCredentials(provider)
 
+    internal fun createAutoProviderApi(attachmentBytes: (Attachment) -> ByteArray): ProviderApi =
+        ProviderApi(attachmentBytes = attachmentBytes, http = api.sharedHttpClient())
+
+    internal fun downloadHttpClient(): okhttp3.OkHttpClient = api.sharedHttpClient()
+
+    internal suspend fun resolveAutoRequestContext(
+        provider: ProviderConfig,
+        conversationId: String,
+        forceRefresh: Boolean = false,
+        systemPromptOverride: String? = null
+    ): ProviderRequestContext = tokenManager.resolveRequestContext(
+        provider = provider,
+        conversationId = conversationId,
+        forceRefresh = forceRefresh
+    ).copy(systemPromptOverride = systemPromptOverride)
+
     fun cancelOAuthLogin() {
         oauthJob?.cancel()
         oauthJob = null

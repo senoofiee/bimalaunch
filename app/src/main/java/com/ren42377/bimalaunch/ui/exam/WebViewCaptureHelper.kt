@@ -8,9 +8,11 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
+import android.view.Choreographer
 import android.view.PixelCopy
 import android.view.Window
 import android.webkit.WebView
+import com.ren42377.bimalaunch.ai.auto.AutoCapturedFrame
 import com.ren42377.bimalaunch.ai.tools.WebViewCaptureResult
 import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
@@ -29,6 +31,29 @@ object WebViewCaptureHelper {
     private const val MAX_CAPTURE_EDGE_PX = 1440
     private const val JPEG_QUALITY = 85
 
+    /**
+     * Suspends for [count] Choreographer VSync frames without requiring a Compose
+     * MonotonicFrameClock in the caller's CoroutineContext.
+     */
+    suspend fun awaitNextFrames(count: Int = 2) {
+        withContext(Dispatchers.Main.immediate) {
+            repeat(count.coerceAtLeast(1)) {
+                suspendCancellableCoroutine<Unit> { continuation ->
+                    val choreographer = Choreographer.getInstance()
+                    val callback = Choreographer.FrameCallback {
+                        if (continuation.isActive) {
+                            continuation.resume(Unit)
+                        }
+                    }
+                    choreographer.postFrameCallback(callback)
+                    continuation.invokeOnCancellation {
+                        choreographer.removeFrameCallback(callback)
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun captureBitmap(webView: WebView, window: Window? = webView.context.findActivityWindow()): Bitmap? {
         return withContext(Dispatchers.Main.immediate) {
             val width = webView.width
@@ -43,6 +68,28 @@ object WebViewCaptureHelper {
                 null
             }
             copied ?: fallbackCanvasCapture(webView, width, height, targetWidth, targetHeight)
+        }
+    }
+
+    /**
+     * Captures the WebView directly via [WebView.draw] so continuous Always On detection
+     * never includes in-app Float panels or detection bounding boxes and needs no UI hiding.
+     */
+    suspend fun captureDirectFrame(webView: WebView): AutoCapturedFrame? {
+        return withContext(Dispatchers.Main.immediate) {
+            val width = webView.width
+            val height = webView.height
+            if (width <= 0 || height <= 0 || !webView.isAttachedToWindow) {
+                return@withContext null
+            }
+            val (targetWidth, targetHeight) = scaledDimensions(width, height, MAX_CAPTURE_EDGE_PX)
+            val bitmap = fallbackCanvasCapture(webView, width, height, targetWidth, targetHeight)
+                ?: return@withContext null
+            AutoCapturedFrame(
+                bitmap = bitmap,
+                overlayWidth = width.toFloat(),
+                overlayHeight = height.toFloat()
+            )
         }
     }
 

@@ -56,7 +56,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -85,12 +84,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.ren42377.bimalaunch.R
+import com.ren42377.bimalaunch.ai.auto.AutoController
 import com.ren42377.bimalaunch.ai.chat.ChatController
 import com.ren42377.bimalaunch.ai.lens.GooglePage
 import com.ren42377.bimalaunch.ai.lens.GoogleResults
 import com.ren42377.bimalaunch.ai.lens.encodeScreenshot
 import com.ren42377.bimalaunch.ui.ai.Action
 import com.ren42377.bimalaunch.ui.ai.Akar
+import com.ren42377.bimalaunch.ui.ai.AutoPanel
 import com.ren42377.bimalaunch.ui.ai.ChatPanel
 import com.ren42377.bimalaunch.ui.theme.BimaLaunchTheme
 import com.ren42377.bimalaunch.ui.theme.BimaMotion
@@ -112,14 +113,17 @@ private enum class EdgeSide {
     Right
 }
 
+private const val MENU_HEIGHT_DP = 216f
 private val BubbleSize = 60.dp
-private val MenuHeight = 112.dp
+private val MenuHeight = MENU_HEIGHT_DP.dp
 private val MenuRow = 48.dp
 private const val IDLE_TUCK_DELAY_MS = 1_000L
 private const val FAST_HIDE_MS = 160
 private const val REVEAL_MS = 320
 private const val EDGE_GAP_DP = 12f
 private const val COMPACT_CARD_WIDTH_DP = 261f
+private const val AUTO_CARD_WIDTH_DP = 248f
+private const val AUTO_CARD_HEIGHT_DP = 376f
 private const val CHAT_MIN_WIDTH_DP = 220f
 private const val CHAT_MIN_HEIGHT_DP = 260f
 private const val DISMISS_ENTER_RADIUS_DP = 78f
@@ -129,6 +133,7 @@ private val FADE_SPLIT = FloatlyMotion.fadeOutMilliseconds.toFloat() / FloatlyMo
 @Stable
 class InWebViewFloatOverlayState(
     internal val chat: ChatController,
+    internal val auto: AutoController,
     private val scope: CoroutineScope
 ) {
     var visible by mutableStateOf(false)
@@ -154,6 +159,7 @@ class InWebViewFloatOverlayState(
     private var side = if (chat.isOverlayLeftSide()) EdgeSide.Left else EdgeSide.Right
     private var anchorY: Float? = null
     private var chatAnchorY: Float? = null
+    private var autoAnchorY: Float? = null
     private var chatWidthPx: Float? = null
     private var chatHeightPx: Float? = null
     private var resumeChatOnBubbleTap = false
@@ -278,6 +284,7 @@ class InWebViewFloatOverlayState(
         dismissTargetVisible = false
         bubbleOverDismiss = false
         chat.stop()
+        auto.stopAll()
         panel = Panel.Bubble
         bubbleTucked = false
         resumeChatOnBubbleTap = false
@@ -298,6 +305,7 @@ class InWebViewFloatOverlayState(
         dismissTargetVisible = false
         bubbleOverDismiss = false
         chat.stop()
+        auto.stopAll()
         dismissJob = scope.launch {
             revealAlpha.animateTo(
                 targetValue = 0f,
@@ -348,7 +356,11 @@ class InWebViewFloatOverlayState(
                 showPanel(Panel.Menu)
             }
             Panel.Google -> showPanel(Panel.Menu)
-            Panel.Menu -> showPanel(Panel.Bubble)
+            Panel.Auto -> showPanel(Panel.Menu)
+            Panel.Menu -> {
+                resumeChatOnBubbleTap = false
+                showPanel(Panel.Bubble, tucked = true)
+            }
             Panel.Bubble -> return false
         }
         return true
@@ -358,15 +370,23 @@ class InWebViewFloatOverlayState(
         if (!visible || capturingHidden || activeMorph != null || isCapturingGoogle) return
         when (panel) {
             Panel.Chat -> dismissChatToBubble()
-            Panel.Google -> showPanel(Panel.Menu)
-            Panel.Menu -> showPanel(Panel.Bubble)
+            Panel.Google -> {
+                resumeChatOnBubbleTap = false
+                showPanel(Panel.Bubble, tucked = true)
+            }
+            Panel.Auto -> showPanel(Panel.Bubble)
+            Panel.Menu -> {
+                resumeChatOnBubbleTap = false
+                showPanel(Panel.Bubble, tucked = true)
+            }
             Panel.Bubble -> Unit
         }
     }
 
-    private fun showPanel(next: Panel) {
+    private fun showPanel(next: Panel, tucked: Boolean = false) {
         if (!visible || isCapturingGoogle || activeMorph != null || next == panel) return
         val previous = panel
+        val targetTucked = tucked && next == Panel.Bubble
         idleTuckJob?.cancel()
         dragging = false
         resizing = false
@@ -378,9 +398,12 @@ class InWebViewFloatOverlayState(
         } else {
             targetBounds(previous, bubbleTucked)
         }
-        val end = targetBounds(next, tucked = false)
+        val end = targetBounds(next, tucked = targetTucked)
         val startRadius = currentRadiusDp
-        val endRadius = settledRadiusDp(next, tucked = false)
+        val endRadius = settledRadiusDp(next, tucked = targetTucked)
+
+        val morphStartAlpha = bubbleAlphaForIdle(bubbleTucked && previous == Panel.Bubble)
+        val morphEndAlpha = bubbleAlphaForIdle(targetTucked)
 
         motionJob?.cancel()
         motionJob = scope.launch {
@@ -390,15 +413,17 @@ class InWebViewFloatOverlayState(
                 start = start,
                 end = end,
                 startRadiusDp = startRadius,
-                endRadiusDp = endRadius
+                endRadiusDp = endRadius,
+                startAlpha = morphStartAlpha,
+                endAlpha = morphEndAlpha
             ) {
                 if (previous == Panel.Google) google = GooglePage.Idle
-                bubbleTucked = false
+                bubbleTucked = targetTucked
                 panel = next
                 currentBounds = end
                 currentRadiusDp = endRadius
             }
-            if (next == Panel.Bubble) {
+            if (next == Panel.Bubble && !targetTucked) {
                 scheduleBubbleTuck()
             }
         }
@@ -416,6 +441,8 @@ class InWebViewFloatOverlayState(
             val end = targetBounds(Panel.Bubble, tucked = true)
             val startRadius = currentRadiusDp
             val endRadius = settledRadiusDp(Panel.Bubble, tucked = true)
+            val startAlpha = bubbleAlphaForIdle(bubbleTucked)
+            val endAlpha = bubbleAlphaForIdle(true)
             motionJob?.cancel()
             motionJob = scope.launch {
                 runMorph(
@@ -424,7 +451,9 @@ class InWebViewFloatOverlayState(
                     start = start,
                     end = end,
                     startRadiusDp = startRadius,
-                    endRadiusDp = endRadius
+                    endRadiusDp = endRadius,
+                    startAlpha = startAlpha,
+                    endAlpha = endAlpha
                 ) {
                     bubbleTucked = true
                     currentBounds = end
@@ -441,6 +470,8 @@ class InWebViewFloatOverlayState(
         end: ScreenBounds,
         startRadiusDp: Float,
         endRadiusDp: Float,
+        startAlpha: Float = BUBBLE_REST_ALPHA,
+        endAlpha: Float = BUBBLE_REST_ALPHA,
         onCommit: () -> Unit = {}
     ) {
         val id = ++morphId
@@ -452,8 +483,8 @@ class InWebViewFloatOverlayState(
             end = end,
             startRadiusDp = startRadiusDp,
             endRadiusDp = endRadiusDp,
-            startAlpha = 1f,
-            endAlpha = 1f,
+            startAlpha = startAlpha,
+            endAlpha = endAlpha,
             animate = true
         )
         activeMorph = morph
@@ -480,8 +511,7 @@ class InWebViewFloatOverlayState(
         try {
             // Wait two UI frames so RenderThread commits the hidden overlay before PixelCopy runs.
             withTimeoutOrNull(250L) {
-                withFrameNanos { }
-                withFrameNanos { }
+                WebViewCaptureHelper.awaitNextFrames(2)
             }
             return block()
         } finally {
@@ -512,8 +542,7 @@ class InWebViewFloatOverlayState(
                 )
                 capturingHidden = true
                 withTimeoutOrNull(250L) {
-                    withFrameNanos { }
-                    withFrameNanos { }
+                    WebViewCaptureHelper.awaitNextFrames(2)
                 }
                 val bitmap = captureBitmap()
                 if (bitmap != null) {
@@ -560,7 +589,7 @@ class InWebViewFloatOverlayState(
             revealAlpha.snapTo(0f)
             capturingHidden = false
             withTimeoutOrNull(150L) {
-                withFrameNanos { }
+                WebViewCaptureHelper.awaitNextFrames(1)
             }
             revealAlpha.animateTo(
                 targetValue = 1f,
@@ -577,7 +606,7 @@ class InWebViewFloatOverlayState(
 
     internal fun startDrag(stagePointer: Offset) {
         if (!visible || capturingHidden || isCapturingGoogle || activeMorph != null) return
-        if (panel !in setOf(Panel.Bubble, Panel.Menu, Panel.Chat)) return
+        if (panel !in setOf(Panel.Bubble, Panel.Menu, Panel.Chat, Panel.Auto)) return
         idleTuckJob?.cancel()
         motionJob?.cancel()
         if (panel == Panel.Bubble) {
@@ -600,7 +629,7 @@ class InWebViewFloatOverlayState(
 
     internal fun dragTo(stagePointer: Offset, performClockTickHaptic: () -> Unit) {
         if (!visible || capturingHidden || isCapturingGoogle || activeMorph != null) return
-        if (panel !in setOf(Panel.Bubble, Panel.Menu, Panel.Chat)) return
+        if (panel !in setOf(Panel.Bubble, Panel.Menu, Panel.Chat, Panel.Auto)) return
         if (!dragging) {
             startDrag(stagePointer)
             return
@@ -670,20 +699,29 @@ class InWebViewFloatOverlayState(
             dismissFromTarget()
             return
         }
-        if (!visible || panel !in setOf(Panel.Bubble, Panel.Menu, Panel.Chat) || activeMorph != null) {
+        if (!visible || panel !in setOf(Panel.Bubble, Panel.Menu, Panel.Chat, Panel.Auto) || activeMorph != null) {
             return
         }
         val safe = safeBounds()
         val current = currentBounds
         side = if (current.centerX < safe.centerX) EdgeSide.Left else EdgeSide.Right
         chat.setOverlayLeftSide(side == EdgeSide.Left)
-        if (panel == Panel.Chat) {
-            chatAnchorY = current.top
-            val bubblePx = dp(60f)
-            anchorY = (current.centerY - bubblePx * 0.5f)
-                .coerceIn(safe.top, (safe.bottom - bubblePx).coerceAtLeast(safe.top))
-        } else {
-            anchorY = current.top
+        when (panel) {
+            Panel.Chat -> {
+                chatAnchorY = current.top
+                val bubblePx = dp(60f)
+                anchorY = (current.centerY - bubblePx * 0.5f)
+                    .coerceIn(safe.top, (safe.bottom - bubblePx).coerceAtLeast(safe.top))
+            }
+            Panel.Auto -> {
+                autoAnchorY = current.top
+                val bubblePx = dp(60f)
+                anchorY = (current.centerY - bubblePx * 0.5f)
+                    .coerceIn(safe.top, (safe.bottom - bubblePx).coerceAtLeast(safe.top))
+            }
+            else -> {
+                anchorY = current.top
+            }
         }
         if (panel == Panel.Bubble) {
             bubbleTucked = false
@@ -799,6 +837,7 @@ class InWebViewFloatOverlayState(
         val defaultCompactHeight = minOf(maxCompactHeight, defaultCompactWidth * 16f / 9f)
         val width = when (target) {
             Panel.Google -> defaultCompactWidth
+            Panel.Auto -> minOf(maxCompactWidth, dp(AUTO_CARD_WIDTH_DP))
             Panel.Chat -> {
                 val minW = dp(CHAT_MIN_WIDTH_DP).coerceAtMost(maxCompactWidth)
                 (chatWidthPx ?: defaultCompactWidth).coerceIn(minW, maxCompactWidth)
@@ -807,12 +846,13 @@ class InWebViewFloatOverlayState(
         }
         val height = when (target) {
             Panel.Google -> defaultCompactHeight
+            Panel.Auto -> minOf(maxCompactHeight, dp(AUTO_CARD_HEIGHT_DP))
             Panel.Chat -> {
                 val minH = dp(CHAT_MIN_HEIGHT_DP).coerceAtMost(maxCompactHeight)
                 (chatHeightPx ?: defaultCompactHeight).coerceIn(minH, maxCompactHeight)
             }
             Panel.Bubble -> minOf(safe.height, dp(60f))
-            Panel.Menu -> minOf(safe.height, dp(112f))
+            Panel.Menu -> minOf(safe.height, dp(MENU_HEIGHT_DP))
         }
         val edgeGap = if (tucked) 0f else gap
         val hidden = if (tucked) width * 0.75f else 0f
@@ -825,6 +865,7 @@ class InWebViewFloatOverlayState(
         val y = when (target) {
             Panel.Bubble, Panel.Menu -> anchorY ?: (safe.top + safe.height / 3f)
             Panel.Chat -> chatAnchorY ?: (safe.centerY - height * 0.5f)
+            Panel.Auto -> autoAnchorY ?: (safe.centerY - height * 0.5f)
             Panel.Google -> safe.centerY - height * 0.5f
         }
         val raw = ScreenBounds(x, y, x + width, y + height)
@@ -877,25 +918,30 @@ class InWebViewFloatOverlayState(
 }
 
 @Composable
-fun rememberInWebViewFloatOverlayState(chatController: ChatController): InWebViewFloatOverlayState {
+fun rememberInWebViewFloatOverlayState(
+    chatController: ChatController,
+    autoController: AutoController
+): InWebViewFloatOverlayState {
     val scope = rememberCoroutineScope()
-    return remember(chatController, scope) {
-        InWebViewFloatOverlayState(chatController, scope)
+    return remember(chatController, autoController, scope) {
+        InWebViewFloatOverlayState(chatController, autoController, scope)
     }
 }
 
 /**
  * In-WebView Float AI assistant overlay rendered strictly inside [ExamWebViewScreen].
- * Always renders using light BimaLaunch colors regardless of the main app theme, and keeps
- * idle bubble opacity at 1f.
+ * Always renders using light BimaLaunch colors regardless of the main app theme, and
+ * lowers idle tucked bubble opacity to 0.5f while keeping active panels at 1f.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun InWebViewFloatOverlay(
     state: InWebViewFloatOverlayState,
+    safeMode: Boolean,
     copiedToastText: String,
     captureWebViewBitmap: suspend () -> Bitmap?,
     onPickImages: () -> Unit,
+    onExitToMainMenu: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     // Force light theme strictly inside Float AI without mutating system bar icon appearance.
@@ -910,6 +956,7 @@ fun InWebViewFloatOverlay(
 
         val currentCapture by rememberUpdatedState(captureWebViewBitmap)
         val currentPickImages by rememberUpdatedState(onPickImages)
+        val currentExitToMainMenu by rememberUpdatedState(onExitToMainMenu)
         val currentCopiedToast by rememberUpdatedState(copiedToastText)
 
         fun copyText(value: String) {
@@ -963,8 +1010,8 @@ fun InWebViewFloatOverlay(
             val cardAlpha = if (state.capturingHidden) {
                 0f
             } else {
-                val baseIdleAlpha = bubbleAlphaForIdle(state.bubbleTucked && displayPanel == Panel.Bubble)
-                baseIdleAlpha * state.revealAlpha.value * (frame?.cardAlpha ?: 1f)
+                val morphAlpha = frame?.cardAlpha ?: bubbleAlphaForIdle(state.bubbleTucked && state.panel == Panel.Bubble)
+                morphAlpha * state.revealAlpha.value
             }
 
             Box(
@@ -1093,7 +1140,9 @@ fun InWebViewFloatOverlay(
                                     PanelStaticContent(
                                         panel = activeMorph.fromPanel,
                                         google = state.google,
-                                        chat = state.chat
+                                        chat = state.chat,
+                                        auto = state.auto,
+                                        safeMode = safeMode
                                     )
                                 }
                                 Box(
@@ -1104,7 +1153,9 @@ fun InWebViewFloatOverlay(
                                     PanelStaticContent(
                                         panel = activeMorph.toPanel,
                                         google = state.google,
-                                        chat = state.chat
+                                        chat = state.chat,
+                                        auto = state.auto,
+                                        safeMode = safeMode
                                     )
                                 }
                             }
@@ -1149,7 +1200,8 @@ fun InWebViewFloatOverlay(
                                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                             }
                                         )
-                                    }
+                                    },
+                                    exitToMainMenu = { currentExitToMainMenu() }
                                 )
                             }
                             Panel.Chat -> ChatContainerContent(
@@ -1184,6 +1236,14 @@ fun InWebViewFloatOverlay(
                                     )
                                 }
                             )
+                            Panel.Auto -> AutoContainerContent(
+                                auto = state.auto,
+                                chat = state.chat,
+                                safeMode = safeMode,
+                                dragActive = state.dragging,
+                                dragModifier = draggable,
+                                onBack = { state.handleChatBack() }
+                            )
                         }
                     }
                 }
@@ -1196,11 +1256,13 @@ fun InWebViewFloatOverlay(
 private fun PanelStaticContent(
     panel: Panel,
     google: GooglePage,
-    chat: ChatController
+    chat: ChatController,
+    auto: AutoController,
+    safeMode: Boolean
 ) {
     when (panel) {
         Panel.Bubble -> BubbleContent(Modifier)
-        Panel.Menu -> MenuContent(Modifier, enabled = false, open = {}, openGoogle = {})
+        Panel.Menu -> MenuContent(Modifier, enabled = false, open = {}, openGoogle = {}, exitToMainMenu = {})
         Panel.Chat -> ChatContainerContent(
             chat = chat,
             dragActive = false,
@@ -1217,6 +1279,14 @@ private fun PanelStaticContent(
             mountWebView = false,
             uploadFinished = { _, _ -> },
             retryCapture = {}
+        )
+        Panel.Auto -> AutoContainerContent(
+            auto = auto,
+            chat = chat,
+            safeMode = safeMode,
+            dragActive = false,
+            dragModifier = Modifier,
+            onBack = {}
         )
     }
 }
@@ -1238,7 +1308,8 @@ private fun MenuContent(
     modifier: Modifier,
     enabled: Boolean,
     open: (Panel) -> Unit,
-    openGoogle: () -> Unit
+    openGoogle: () -> Unit,
+    exitToMainMenu: () -> Unit
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -1250,6 +1321,57 @@ private fun MenuContent(
         ) {
             MenuItem("Chat", R.drawable.ic_akar_chat_bubble, enabled) { open(Panel.Chat) }
             MenuItem("Google", R.drawable.ic_akar_search, enabled, openGoogle)
+            MenuItem("Auto", R.drawable.ic_settings_auto_awesome, enabled) { open(Panel.Auto) }
+            MenuItem("Kembali ke menu utama", R.drawable.ic_akar_chevron_left, enabled, exitToMainMenu)
+        }
+    }
+}
+
+@Composable
+private fun AutoContainerContent(
+    auto: AutoController,
+    chat: ChatController,
+    safeMode: Boolean,
+    dragActive: Boolean,
+    dragModifier: Modifier,
+    onBack: () -> Unit
+) {
+    val colors = LocalBimaColors.current
+    val pillColor by animateColorAsState(
+        targetValue = if (dragActive) colors.primary else colors.textSecondary.copy(alpha = 0.45f),
+        animationSpec = BimaMotion.fastTween(),
+        label = "autoDragPillColor"
+    )
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            AutoPanel(
+                auto = auto,
+                chat = chat,
+                safeMode = safeMode,
+                onBack = onBack
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(20.dp)
+                .padding(horizontal = 40.dp)
+                .semantics { contentDescription = "Geser panel auto" }
+                .then(dragModifier),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(56.dp)
+                    .height(4.dp)
+                    .clip(BimaShape.Pill)
+                    .background(pillColor)
+            )
         }
     }
 }

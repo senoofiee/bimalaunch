@@ -1,6 +1,7 @@
 package com.ren42377.bimalaunch
 
 import android.app.Application
+import com.ren42377.bimalaunch.ai.auto.AutoController
 import com.ren42377.bimalaunch.ai.chat.ChatController
 import com.ren42377.bimalaunch.data.local.DataStoreStorage
 import com.ren42377.bimalaunch.data.repository.PortalRepository
@@ -18,6 +19,7 @@ class AppContainer(application: Application) {
     val portalRepository: PortalRepository = storage
     val settingsRepository: SettingsRepository = storage
     val chatController: ChatController by lazy { ChatController(application, appScope) }
+    val autoController: AutoController by lazy { AutoController(application, chatController, appScope) }
 }
 
 /**

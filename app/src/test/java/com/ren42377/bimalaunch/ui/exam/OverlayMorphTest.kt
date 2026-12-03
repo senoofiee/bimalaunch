@@ -7,15 +7,19 @@ import org.junit.Test
 
 class OverlayMorphTest {
     @Test
-    fun panelEntriesExcludeCopyPanel() {
-        assertEquals(listOf(Panel.Bubble, Panel.Menu, Panel.Chat, Panel.Google), Panel.entries)
+    fun panelEntriesIncludeAutoAndExcludeCopyPanel() {
+        assertEquals(
+            listOf(Panel.Bubble, Panel.Menu, Panel.Chat, Panel.Google, Panel.Auto),
+            Panel.entries
+        )
+        assertFalse("Copy" in Panel.entries.map { it.name })
     }
 
     @Test
-    fun idleBubbleAlphaRemainsOpaque() {
+    fun tuckedIdleBubbleAlphaDropsToHalf() {
         assertEquals(1f, bubbleAlphaForIdle(idle = false), 0f)
-        assertEquals(1f, bubbleAlphaForIdle(idle = true), 0f)
-        assertEquals(1f, BUBBLE_IDLE_ALPHA, 0f)
+        assertEquals(0.5f, bubbleAlphaForIdle(idle = true), 0f)
+        assertEquals(0.5f, BUBBLE_IDLE_ALPHA, 0f)
     }
 
     @Test
@@ -111,16 +115,19 @@ class OverlayMorphTest {
             startRadiusDp = 16f,
             endRadiusDp = 12f,
             startAlpha = 1f,
-            endAlpha = 1f,
+            endAlpha = BUBBLE_IDLE_ALPHA,
             animate = true
         ) { finished = true }
         assertTrue(tuckMorph.isSamePanel)
 
         val half = tuckMorph.evaluate(0.5f, fadeSplit = 0.4f) { it }
         assertEquals(14f, half.radiusDp, 0.0001f)
-        assertEquals(1f, half.cardAlpha, 0.0001f)
+        assertEquals(0.75f, half.cardAlpha, 0.0001f)
         assertEquals(1f, half.outgoingAlpha, 0.0001f)
         assertEquals(1f, half.incomingAlpha, 0.0001f)
+
+        val settled = tuckMorph.evaluate(1f, fadeSplit = 0.4f) { it }
+        assertEquals(0.5f, settled.cardAlpha, 0.0001f)
 
         tuckMorph.finish()
         assertTrue(finished)
@@ -184,5 +191,30 @@ class OverlayMorphTest {
                 currentlyInside = true
             )
         )
+    }
+
+    @Test
+    fun menuToAutoMorphTransitionsBoundsAndAlphasCleanly() {
+        val menu = ScreenBounds(900f, 500f, 1080f, 992f)
+        val auto = ScreenBounds(300f, 300f, 1044f, 1428f)
+        val morph = StageMorph(
+            transitionId = 10L,
+            fromPanel = Panel.Menu,
+            toPanel = Panel.Auto,
+            start = menu,
+            end = auto,
+            startRadiusDp = 20f,
+            endRadiusDp = 24f,
+            startAlpha = 1f,
+            endAlpha = 1f,
+            animate = true
+        )
+        assertFalse(morph.isSamePanel)
+        val end = morph.evaluate(1f, fadeSplit = 0.4f) { it }
+        assertEquals(auto, end.bounds)
+        assertEquals(24f, end.radiusDp, 0.0001f)
+        assertEquals(1f, end.cardAlpha, 0f)
+        assertEquals(0f, end.outgoingAlpha, 0.0001f)
+        assertEquals(1f, end.incomingAlpha, 0.0001f)
     }
 }

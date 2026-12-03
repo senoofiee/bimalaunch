@@ -61,7 +61,10 @@ fun ModelPickerSheet(
     onSelectModel: (providerId: String, modelId: String) -> Unit,
     onSelectEffort: (String) -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    title: String = "Pilih model",
+    showEfforts: Boolean = true,
+    emptyMessage: String = "Belum ada model yang ditambahkan. Tambahkan penyedia dan model di Pengaturan aplikasi BimaLaunch."
 ) {
     val colors = LocalBimaColors.current
     val configuredProviders = remember(providers) { providers.filter { it.models.isNotEmpty() } }
@@ -95,7 +98,7 @@ fun ModelPickerSheet(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Pilih model",
+                        text = title,
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary
                     )
@@ -110,7 +113,7 @@ fun ModelPickerSheet(
 
                 if (configuredProviders.isEmpty()) {
                     Text(
-                        text = "Belum ada model yang ditambahkan. Tambahkan penyedia dan model di Pengaturan aplikasi BimaLaunch.",
+                        text = emptyMessage,
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary,
                         modifier = Modifier.padding(vertical = 8.dp)
@@ -149,7 +152,7 @@ fun ModelPickerSheet(
                                             )
                                             .clickable(role = Role.Button) {
                                                 onSelectModel(provider.id, model.id)
-                                                if (model.efforts.size < 2) onDismiss()
+                                                if (!showEfforts || model.efforts.size < 2) onDismiss()
                                             }
                                             .padding(horizontal = 12.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -180,7 +183,7 @@ fun ModelPickerSheet(
                                         }
                                     }
 
-                                    if (isSelected && model.efforts.size >= 2) {
+                                    if (showEfforts && isSelected && model.efforts.size >= 2) {
                                         EffortSteppedSelector(
                                             efforts = model.efforts,
                                             selected = active.effort ?: model.effectiveEffort(null),

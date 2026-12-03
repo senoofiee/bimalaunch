@@ -13,3 +13,7 @@
 -keepclasseswithmembers class com.ren42377.bimalaunch.ai.chat.** { kotlinx.serialization.KSerializer serializer(...); }
 -keep class com.ren42377.bimalaunch.ai.chat.MessageSegment { *; }
 -keep class com.ren42377.bimalaunch.ai.chat.MessageSegment$* { *; }
+
+# Keep LiteRT / TFLite classes and GPU delegate reflection targets intact under R8.
+-keep class org.tensorflow.lite.** { *; }
+-dontwarn org.tensorflow.lite.gpu.**

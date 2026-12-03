@@ -12,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.SideEffect
+import com.ren42377.bimalaunch.ai.auto.AutoController
 import com.ren42377.bimalaunch.ai.chat.ChatController
 import com.ren42377.bimalaunch.bridge.ExamPinningState
 import com.ren42377.bimalaunch.data.model.AppLanguage
@@ -31,6 +32,10 @@ class ExamActivity : ComponentActivity() {
 
     private val chatController: ChatController by lazy {
         (application as BimaLaunchApplication).container.chatController
+    }
+
+    private val autoController: AutoController by lazy {
+        (application as BimaLaunchApplication).container.autoController
     }
 
     private var floatOverlayState: InWebViewFloatOverlayState? = null
@@ -84,7 +89,7 @@ class ExamActivity : ComponentActivity() {
         unavailablePickerMessage = strings.overlayPhotoPickerError
 
         setContent {
-            val overlayState = rememberInWebViewFloatOverlayState(chatController)
+            val overlayState = rememberInWebViewFloatOverlayState(chatController, autoController)
             SideEffect {
                 floatOverlayState = overlayState
                 unavailablePickerMessage = strings.overlayPhotoPickerError
@@ -99,6 +104,7 @@ class ExamActivity : ComponentActivity() {
                     safeMode = safeMode,
                     strings = strings,
                     chatController = chatController,
+                    autoController = autoController,
                     overlayState = overlayState,
                     onPickImages = ::launchImagePicker,
                     onWebViewCreated = { },
@@ -141,6 +147,8 @@ class ExamActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (isFinishing) {
+            autoController.stopAll()
+            autoController.closeDetector()
             chatController.stop()
         }
         floatOverlayState = null

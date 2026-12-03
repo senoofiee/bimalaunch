@@ -205,7 +205,7 @@ private object OpenAiCompatibleAdapter : Adapter {
             messages = messages,
             wireTools = tools.map { obj("type" to str("function"), "function" to it.function()) },
             bytes = bytes,
-            systemPrompt = null,
+            systemPrompt = context.systemPromptOverride?.trim()?.takeIf { it.isNotEmpty() },
             injectEmptyReasoning = false,
             aliasByOriginal = emptyMap()
         )
@@ -509,7 +509,7 @@ private object AnthropicCompatibleAdapter : Adapter {
             messages = messages,
             wireTools = wireTools,
             bytes = bytes,
-            systemPrompt = null,
+            systemPrompt = context.systemPromptOverride?.trim()?.takeIf { it.isNotEmpty() },
             aliasByOriginal = emptyMap()
         )
         return PreparedWireRequest(payload)
@@ -830,6 +830,10 @@ private object CodexAdapter : Adapter {
             aliasByOriginal = emptyMap()
         ).toMutableList()
 
+        val codexInstructions = mergedSystemPrompt(
+            base = BuiltinProviders.CODEX_DEFAULT_INSTRUCTIONS,
+            override = context.systemPromptOverride
+        ).orEmpty()
         if (responsesLite) {
             val prefix = listOf(
                 obj(
@@ -840,7 +844,7 @@ private object CodexAdapter : Adapter {
                 obj(
                     "type" to str("message"),
                     "role" to str("developer"),
-                    "content" to arr(obj("type" to str("input_text"), "text" to str(BuiltinProviders.CODEX_DEFAULT_INSTRUCTIONS)))
+                    "content" to arr(obj("type" to str("input_text"), "text" to str(codexInstructions)))
                 )
             )
             inputItems.addAll(0, prefix)
@@ -865,7 +869,7 @@ private object CodexAdapter : Adapter {
                 "context" to str("all_turns")
             )
         } else {
-            body["instructions"] = str(BuiltinProviders.CODEX_DEFAULT_INSTRUCTIONS)
+            body["instructions"] = str(codexInstructions)
             if (flatTools.isNotEmpty()) {
                 body["tools"] = arr(flatTools)
             }
@@ -1220,11 +1224,15 @@ internal object AntigravityAdapter : Adapter {
             }
         }
 
+        val antigravitySystem = mergedSystemPrompt(
+            base = BuiltinProviders.ANTIGRAVITY_DEFAULT_SYSTEM,
+            override = context.systemPromptOverride
+        ).orEmpty()
         val innerRequest = linkedMapOf<String, JsonElement>(
             "sessionId" to str(sessionId),
             "systemInstruction" to obj(
                 "role" to str("user"),
-                "parts" to arr(obj("text" to str(BuiltinProviders.ANTIGRAVITY_DEFAULT_SYSTEM)))
+                "parts" to arr(obj("text" to str(antigravitySystem)))
             ),
             "contents" to arr(contents),
             "generationConfig" to JsonObject(generationConfig)
@@ -1410,9 +1418,15 @@ private object OpenCodeAdapter : Adapter {
                     "stream" to JsonPrimitive(true),
                     "store" to JsonPrimitive(false)
                 )
+                val resolvedSystem = mergedSystemPrompt(
+                    base = if (authenticated) null else OpenCodeFingerprint.SYSTEM_FINGERPRINT_TEXT,
+                    override = context.systemPromptOverride
+                )
                 if (!authenticated) {
-                    body["instructions"] = str(OpenCodeFingerprint.SYSTEM_FINGERPRINT_TEXT)
+                    body["instructions"] = str(resolvedSystem.orEmpty())
                     body["tool_choice"] = str("auto")
+                } else if (!resolvedSystem.isNullOrBlank()) {
+                    body["instructions"] = str(resolvedSystem)
                 }
                 if (wireTools.isNotEmpty()) {
                     body["tools"] = arr(wireTools)
@@ -1437,7 +1451,10 @@ private object OpenCodeAdapter : Adapter {
                     messages = messages,
                     wireTools = wireTools,
                     bytes = bytes,
-                    systemPrompt = if (authenticated) null else OpenCodeFingerprint.SYSTEM_FINGERPRINT_TEXT,
+                    systemPrompt = mergedSystemPrompt(
+                        base = if (authenticated) null else OpenCodeFingerprint.SYSTEM_FINGERPRINT_TEXT,
+                        override = context.systemPromptOverride
+                    ),
                     aliasByOriginal = originalToAlias
                 )
                 PreparedWireRequest(payload, aliasToOriginal)
@@ -1455,7 +1472,10 @@ private object OpenCodeAdapter : Adapter {
                     messages = messages,
                     wireTools = wireTools,
                     bytes = bytes,
-                    systemPrompt = if (authenticated) null else OpenCodeFingerprint.SYSTEM_FINGERPRINT_TEXT,
+                    systemPrompt = mergedSystemPrompt(
+                        base = if (authenticated) null else OpenCodeFingerprint.SYSTEM_FINGERPRINT_TEXT,
+                        override = context.systemPromptOverride
+                    ),
                     injectEmptyReasoning = true,
                     aliasByOriginal = originalToAlias
                 )
@@ -1479,5 +1499,16 @@ private object OpenCodeAdapter : Adapter {
             else ->
                 OpenAiChatStreamDecoder(onText, onThinking, toolAliases)
         }
+    }
+}
+
+private fun mergedSystemPrompt(base: String?, override: String?): String? {
+    val cleanBase = base?.trim().orEmpty()
+    val cleanOverride = override?.trim().orEmpty()
+    return when {
+        cleanBase.isEmpty() && cleanOverride.isEmpty() -> null
+        cleanBase.isEmpty() -> cleanOverride
+        cleanOverride.isEmpty() -> cleanBase
+        else -> "$cleanBase\n\n$cleanOverride"
     }
 }

@@ -74,6 +74,8 @@ class ProviderApi(
             .build()
     }
 
+    internal fun sharedHttpClient(): OkHttpClient = http
+
     fun stream(
         resolved: ResolvedModel,
         key: String,
