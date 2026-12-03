@@ -21,9 +21,9 @@ object WebViewTextExtractor {
         val tempFile = File(cacheDir, "bima_page_${System.nanoTime()}.mht")
         return try {
             val savedPath = withTimeoutOrNull(ARCHIVE_TIMEOUT_MS) {
-                withContext(Dispatchers.Main.immediate) {
+                withContext<String?>(Dispatchers.Main.immediate) {
                     if (webView.url.isNullOrBlank()) return@withContext null
-                    suspendCancellableCoroutine { continuation ->
+                    suspendCancellableCoroutine<String?> { continuation ->
                         runCatching {
                             webView.saveWebArchive(tempFile.absolutePath, false) { resultPath ->
                                 if (continuation.isActive) {
@@ -39,7 +39,7 @@ object WebViewTextExtractor {
                 }
             }
 
-            val targetFile = savedPath?.let(::File)?.takeIf { it.isFile }
+            val targetFile = savedPath?.let { path -> File(path) }?.takeIf { it.isFile }
                 ?: return null
             val extracted = withContext(Dispatchers.IO) {
                 val bytes = targetFile.readBytes()
