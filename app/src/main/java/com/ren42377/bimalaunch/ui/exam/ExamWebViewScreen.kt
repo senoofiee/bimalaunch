@@ -700,8 +700,9 @@ private class ExamWebView(
     }
 
     override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? {
+        val decorGroup = hostActivity.window?.decorView as? ViewGroup
         return super.startActionMode(callback, type)
-            ?: hostActivity.window?.decorView?.startActionModeForChild(this, callback, type)
+            ?: decorGroup?.startActionModeForChild(this, callback, type)
     }
 }
 
