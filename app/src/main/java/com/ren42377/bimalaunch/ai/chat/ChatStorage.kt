@@ -37,6 +37,13 @@ class ChatStorage(context: Context) {
         overlayPrefs.edit().putBoolean(KEY_OVERLAY_LEFT_SIDE, left).apply()
     }
 
+    fun isFloatTutorialCompleted(): Boolean =
+        overlayPrefs.getBoolean(KEY_FLOAT_TUTORIAL_COMPLETED, false)
+
+    fun setFloatTutorialCompleted(completed: Boolean) {
+        overlayPrefs.edit().putBoolean(KEY_FLOAT_TUTORIAL_COMPLETED, completed).apply()
+    }
+
     private fun loadInitialState(): ChatState {
         val loaded = if (!stateFile.baseFile.exists()) {
             ChatState()
@@ -343,6 +350,7 @@ class ChatStorage(context: Context) {
 
     companion object {
         private const val KEY_OVERLAY_LEFT_SIDE = "overlay_left_side"
+        private const val KEY_FLOAT_TUTORIAL_COMPLETED = "float_tutorial_completed"
         const val ATTACHMENT_LIMIT = 10 * 1024 * 1024
         val supportedBinary = setOf("image/jpeg", "image/png", "image/webp", "image/gif")
         fun isText(mime: String): Boolean = mime.startsWith("text/") || mime == "application/json"

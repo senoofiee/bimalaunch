@@ -145,52 +145,11 @@ class OverlayMorphTest {
     }
 
     @Test
-    fun dismissZoneUsesHysteresisAroundBottomCenterTarget() {
-        assertFalse(
-            isInsideDismissZone(
-                bubbleCenterX = 540f,
-                bubbleCenterY = 2000f,
-                targetCenterX = 540f,
-                targetCenterY = 2200f,
-                enterRadiusPx = 120f,
-                exitRadiusPx = 160f,
-                currentlyInside = false
-            )
-        )
-        assertTrue(
-            isInsideDismissZone(
-                bubbleCenterX = 540f,
-                bubbleCenterY = 2110f,
-                targetCenterX = 540f,
-                targetCenterY = 2200f,
-                enterRadiusPx = 120f,
-                exitRadiusPx = 160f,
-                currentlyInside = false
-            )
-        )
-        // At distance 140 (> enter 120, <= exit 160): stays inside when already hovered.
-        assertTrue(
-            isInsideDismissZone(
-                bubbleCenterX = 540f,
-                bubbleCenterY = 2060f,
-                targetCenterX = 540f,
-                targetCenterY = 2200f,
-                enterRadiusPx = 120f,
-                exitRadiusPx = 160f,
-                currentlyInside = true
-            )
-        )
-        assertFalse(
-            isInsideDismissZone(
-                bubbleCenterX = 540f,
-                bubbleCenterY = 2020f,
-                targetCenterX = 540f,
-                targetCenterY = 2200f,
-                enterRadiusPx = 120f,
-                exitRadiusPx = 160f,
-                currentlyInside = true
-            )
-        )
+    fun menuHeightAdaptsToAutoAndPinningVisibility() {
+        assertEquals(320f, computeFloatMenuHeightDp(autoEnabled = false, showPinning = false), 0f)
+        assertEquals(372f, computeFloatMenuHeightDp(autoEnabled = true, showPinning = false), 0f)
+        assertEquals(372f, computeFloatMenuHeightDp(autoEnabled = false, showPinning = true), 0f)
+        assertEquals(424f, computeFloatMenuHeightDp(autoEnabled = true, showPinning = true), 0f)
     }
 
     @Test

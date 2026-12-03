@@ -2,6 +2,7 @@ package com.ren42377.bimalaunch.ai.auto
 
 import com.ren42377.bimalaunch.ai.chat.ChatState
 import com.ren42377.bimalaunch.ai.chat.ModelConfig
+import com.ren42377.bimalaunch.ai.chat.Protocol
 import com.ren42377.bimalaunch.ai.chat.ProviderConfig
 import com.ren42377.bimalaunch.ai.chat.ResolvedModel
 import com.ren42377.bimalaunch.ai.chat.effortLabel
@@ -214,5 +215,20 @@ object AutoModelResolver {
         }
         val fallback = options.first()
         return fallback.copy(effort = fallback.model.effectiveEffort(null))
+    }
+}
+
+/**
+ * Auto is only enabled when at least one configured non-OpenCode provider
+ * has valid credentials and at least one model available.
+ */
+fun isAutoFeatureActive(
+    providers: List<ProviderConfig>,
+    hasCredentials: (ProviderConfig) -> Boolean
+): Boolean {
+    return providers.any { provider ->
+        provider.protocol != Protocol.OpenCode &&
+            provider.models.isNotEmpty() &&
+            hasCredentials(provider)
     }
 }

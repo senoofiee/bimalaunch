@@ -25,7 +25,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import kotlin.coroutines.resume
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.json.JSONObject
 
 internal const val COMPACT_WEB_DPI_SCALE = 1.55f
 internal const val CHATGPT_HOME = "https://chatgpt.com/"
@@ -122,6 +127,9 @@ internal fun ChatGptWebView(
     reloadNonce: Int,
     handleBack: Boolean,
     errorText: String,
+    pendingPromptNonce: Int,
+    pendingPromptText: String?,
+    onPromptInserted: (Int) -> Unit,
     onStateChange: (ChatGptPage) -> Unit,
     onUrlChange: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -130,10 +138,12 @@ internal fun ChatGptWebView(
     val currentStateChange by rememberUpdatedState(onStateChange)
     val currentUrlChange by rememberUpdatedState(onUrlChange)
     val currentErrorText by rememberUpdatedState(errorText)
+    val currentPromptInserted by rememberUpdatedState(onPromptInserted)
 
     var hasCommittedOnce by remember { mutableStateOf(false) }
     var failedCurrentLoad by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
+    var lastInsertedPromptNonce by remember { mutableStateOf(0) }
 
     val web = remember(context) {
         createCompactLightWebView(context).apply {
@@ -222,7 +232,82 @@ internal fun ChatGptWebView(
         }
     }
 
+    LaunchedEffect(web, hasCommittedOnce, pendingPromptNonce, pendingPromptText) {
+        val text = pendingPromptText?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        if (!hasCommittedOnce || pendingPromptNonce <= 0 || pendingPromptNonce <= lastInsertedPromptNonce) {
+            return@LaunchedEffect
+        }
+        val script = buildChatGptPromptFillScript(text)
+        for (attempt in 0 until 24) {
+            if (!isActive) break
+            val url = web.url.orEmpty()
+            if (isChatGptHost(url)) {
+                val result = suspendCancellableCoroutine<String?> { continuation ->
+                    web.evaluateJavascript(script) { raw ->
+                        if (continuation.isActive) {
+                            continuation.resume(raw)
+                        }
+                    }
+                }
+                if (result == "\"FILLED\"") {
+                    lastInsertedPromptNonce = pendingPromptNonce
+                    currentPromptInserted(pendingPromptNonce)
+                    break
+                }
+            }
+            delay(300L)
+        }
+    }
+
     AndroidView(factory = { container }, modifier = modifier)
+}
+
+private fun buildChatGptPromptFillScript(promptText: String): String {
+    val quotedPrompt = JSONObject.quote(promptText)
+    return """
+        (function() {
+          var prompt = $quotedPrompt;
+          var editor = document.querySelector('#prompt-textarea')
+            || document.querySelector('div.ProseMirror[contenteditable="true"]')
+            || document.querySelector('textarea[name="prompt-textarea"]');
+          if (!editor) return "WAIT";
+          var rect = editor.getBoundingClientRect();
+          if (rect.width <= 0 && rect.height <= 0) return "WAIT";
+
+          if (editor.tagName === 'TEXTAREA') {
+            var setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value');
+            if (setter && setter.set) {
+              setter.set.call(editor, prompt);
+            } else {
+              editor.value = prompt;
+            }
+            editor.focus();
+            editor.dispatchEvent(new InputEvent('input', { bubbles: true, data: prompt, inputType: 'insertText' }));
+            editor.dispatchEvent(new Event('change', { bubbles: true }));
+            return "FILLED";
+          }
+
+          editor.focus();
+          try {
+            document.execCommand('selectAll', false, null);
+            document.execCommand('delete', false, null);
+            document.execCommand('insertText', false, prompt);
+          } catch (e) {}
+
+          var current = (editor.innerText || editor.textContent || '').trim();
+          if (!current) {
+            editor.innerHTML = '';
+            var lines = prompt.split('\n');
+            for (var i = 0; i < lines.length; i++) {
+              var p = document.createElement('p');
+              p.textContent = lines[i] || '';
+              editor.appendChild(p);
+            }
+            editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: prompt }));
+          }
+          return "FILLED";
+        })();
+    """.trimIndent()
 }
 
 private fun isChatGptHost(url: String): Boolean {

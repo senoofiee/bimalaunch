@@ -147,4 +147,27 @@ class AutoConfigTest {
         )
         assertEquals("medium", resolvedInvalid?.effort)
     }
+
+    @Test
+    fun autoFeatureActivatesOnlyWhenNonOpenCodeProviderIsConnected() {
+        val openCode = ProviderConfig(
+            id = "default-opencode",
+            label = "OpenCode Free",
+            protocol = Protocol.OpenCode,
+            baseUrl = Protocol.OpenCode.defaultUrl,
+            models = listOf(ModelConfig(id = "deepseek-v4.1-flash-free", supportsImages = true))
+        )
+        val codex = ProviderConfig(
+            id = "codex-1",
+            label = "OpenAI Codex",
+            protocol = Protocol.Codex,
+            baseUrl = Protocol.Codex.defaultUrl,
+            models = listOf(ModelConfig(id = "gpt-6.2-sol", supportsImages = true))
+        )
+
+        assertFalse(isAutoFeatureActive(emptyList()) { true })
+        assertFalse(isAutoFeatureActive(listOf(openCode)) { true })
+        assertFalse(isAutoFeatureActive(listOf(openCode, codex)) { it.protocol == Protocol.OpenCode })
+        assertTrue(isAutoFeatureActive(listOf(openCode, codex)) { true })
+    }
 }

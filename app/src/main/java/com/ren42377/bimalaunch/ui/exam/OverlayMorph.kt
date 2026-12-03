@@ -63,19 +63,9 @@ internal fun computeStageBounds(start: IntBounds, destination: IntBounds): IntBo
     bottom = maxOf(start.bottom, destination.bottom)
 )
 
-internal fun isInsideDismissZone(
-    bubbleCenterX: Float,
-    bubbleCenterY: Float,
-    targetCenterX: Float,
-    targetCenterY: Float,
-    enterRadiusPx: Float,
-    exitRadiusPx: Float,
-    currentlyInside: Boolean
-): Boolean {
-    val dx = bubbleCenterX - targetCenterX
-    val dy = bubbleCenterY - targetCenterY
-    val threshold = if (currentlyInside) exitRadiusPx else enterRadiusPx
-    return dx * dx + dy * dy <= threshold * threshold
+internal fun computeFloatMenuHeightDp(autoEnabled: Boolean, showPinning: Boolean): Float {
+    val visibleItems = 6 + (if (autoEnabled) 1 else 0) + (if (showPinning) 1 else 0)
+    return 12f + visibleItems * 48f + (visibleItems - 1) * 4f
 }
 
 internal data class MorphVisualFrame(

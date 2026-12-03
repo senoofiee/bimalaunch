@@ -53,6 +53,7 @@ import com.ren42377.bimalaunch.ai.auto.AutoMode
 import com.ren42377.bimalaunch.ai.auto.AutoModelOption
 import com.ren42377.bimalaunch.ai.auto.AutoRuntime
 import com.ren42377.bimalaunch.ai.auto.AutoSettings
+import com.ren42377.bimalaunch.ai.auto.isAutoFeatureActive
 import com.ren42377.bimalaunch.ai.chat.Protocol
 import com.ren42377.bimalaunch.ai.chat.ProviderConfig
 import com.ren42377.bimalaunch.ui.ai.Akar
@@ -165,6 +166,38 @@ fun SettingsScreen(
         Spacer(modifier = Modifier.height(22.dp))
 
         SettingsSectionLabel(strings.settingsAutoLabel)
+        val autoActive = isAutoFeatureActive(providers, hasProviderCredentials)
+        AnimatedVisibility(
+            visible = !autoActive,
+            enter = expandVertically(
+                animationSpec = tween(durationMillis = 220, easing = BimaMotion.EaseOutSnappy)
+            ) + fadeIn(
+                animationSpec = tween(durationMillis = 180, easing = BimaMotion.EaseOutSnappy)
+            ),
+            exit = shrinkVertically(
+                animationSpec = tween(durationMillis = 180, easing = BimaMotion.EaseOutSnappy)
+            ) + fadeOut(
+                animationSpec = tween(durationMillis = 120, easing = BimaMotion.EaseOutSnappy)
+            )
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colors.surfaceCard,
+                border = BorderStroke(1.dp, colors.borderSubtle),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            ) {
+                Text(
+                    text = strings.settingsAutoRequiresOtherProvider,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .languageFade()
+                )
+            }
+        }
         Column(modifier = Modifier.fillMaxWidth()) {
             val modeOptions = AutoMode.entries.map { mode ->
                 val enabled = mode.isAvailable(safeMode)

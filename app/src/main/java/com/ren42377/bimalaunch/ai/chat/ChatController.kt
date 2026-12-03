@@ -100,6 +100,10 @@ class ChatController(private val context: Context, private val scope: CoroutineS
 
     fun setOverlayLeftSide(left: Boolean) = storage.setOverlayLeftSide(left)
 
+    fun isFloatTutorialCompleted(): Boolean = storage.isFloatTutorialCompleted()
+
+    fun setFloatTutorialCompleted(completed: Boolean) = storage.setFloatTutorialCompleted(completed)
+
     fun setDraft(text: String) {
         mutableDraft.value = text
     }

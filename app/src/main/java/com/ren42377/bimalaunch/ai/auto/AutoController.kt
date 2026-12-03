@@ -273,8 +273,16 @@ class AutoController(
         }
     }
 
+    fun isAutoEnabled(): Boolean =
+        isAutoFeatureActive(chat.state.value.providers, chat::hasCredentials)
+
     fun startAutoPlay(safeMode: Boolean = false) {
         if (autoPlayJob?.isActive == true || runtimeState.autoPlayRunning) return
+        if (!isAutoEnabled()) {
+            runtimeState.markError("Hubungkan penyedia AI selain OpenCode untuk mengaktifkan Auto")
+            runtimeState.markAutoError()
+            return
+        }
         val mode = settings.value.mode
         if (!mode.isAvailable(safeMode)) {
             runtimeState.markError("Mode Fast dinonaktifkan saat Safe Mode aktif")

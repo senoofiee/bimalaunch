@@ -68,6 +68,7 @@ import com.ren42377.bimalaunch.ai.auto.VisualFrameFingerprintFactory
 import com.ren42377.bimalaunch.ai.chat.ChatController
 import com.ren42377.bimalaunch.ai.tools.WebViewCaptureResult
 import com.ren42377.bimalaunch.ai.tools.WebViewToolsHost
+import com.ren42377.bimalaunch.bridge.ExamPinningState
 import com.ren42377.bimalaunch.bridge.WebAppInterface
 import com.ren42377.bimalaunch.ui.ai.BimaModalOverlay
 import com.ren42377.bimalaunch.ui.strings.AppStrings
@@ -536,6 +537,13 @@ fun ExamWebViewScreen(
             captureWebViewBitmap = {
                 val webView = webViewRef ?: return@InWebViewFloatOverlay null
                 WebViewCaptureHelper.captureBitmap(webView, activity.window)
+            },
+            extractWebViewText = {
+                val webView = webViewRef ?: return@InWebViewFloatOverlay null
+                WebViewTextExtractor.extractVisibleText(webView)
+            },
+            onTogglePinning = {
+                ExamPinningState.toggleDevicePinning(activity, safeMode)
             },
             onPickImages = onPickImages,
             onExitToMainMenu = { showExitConfirmDialog = true },

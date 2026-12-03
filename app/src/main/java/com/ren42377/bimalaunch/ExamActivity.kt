@@ -41,6 +41,7 @@ class ExamActivity : ComponentActivity() {
     private var floatOverlayState: InWebViewFloatOverlayState? = null
     private var consumeNextVolumeUpRelease = false
     private var unavailablePickerMessage = ""
+    private var currentSafeMode = false
 
     private val photoPickerLauncher = registerForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(8)
@@ -78,6 +79,7 @@ class ExamActivity : ComponentActivity() {
         val isDarkTheme = intent.getBooleanExtra(EXTRA_DARK_THEME, false)
         val language = AppLanguage.fromCode(intent.getStringExtra(EXTRA_LANGUAGE_CODE))
         val safeMode = intent.getBooleanExtra(EXTRA_SAFE_MODE, false)
+        currentSafeMode = safeMode
 
         val launchUrl = UrlSanitizer.buildExamLaunchUrl(baseUrl, examKey)
         if (launchUrl.isBlank()) {
@@ -110,10 +112,18 @@ class ExamActivity : ComponentActivity() {
                     onWebViewCreated = { },
                     onExitExam = {
                         overlayState.dismissImmediate()
-                        ExamPinningState.unpin(this@ExamActivity, safeMode)
+                        ExamPinningState.exitSession(this@ExamActivity)
                         finish()
                     }
                 )
+            }
+        }
+
+        if (!safeMode && savedInstanceState == null) {
+            window.decorView.post {
+                if (!isFinishing && !isDestroyed) {
+                    ExamPinningState.startInitialPinning(this, safeMode)
+                }
             }
         }
     }
@@ -124,7 +134,7 @@ class ExamActivity : ComponentActivity() {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 if (event.repeatCount == 0 && state != null) {
                     consumeNextVolumeUpRelease = true
-                    state.summonFreshDefault()
+                    state.onVolumeUpPressed()
                     return true
                 }
                 if (consumeNextVolumeUpRelease) {
@@ -157,9 +167,9 @@ class ExamActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        // Re-apply the immersive fullscreen state when the window regains focus
-        // (for example after switching apps) so fullscreen persists while pinned.
+        // Sync live pinning status and re-apply immersive fullscreen whenever window focus settles.
         if (hasFocus) {
+            ExamPinningState.syncDevicePinState(this, currentSafeMode)
             ExamPinningState.applyImmersiveMode(this)
         }
     }

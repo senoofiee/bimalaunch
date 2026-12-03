@@ -3,20 +3,20 @@ package com.ren42377.bimalaunch.ui.exam
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Bitmap
-import android.os.Build
-import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,18 +43,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,7 +65,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -77,9 +78,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -94,6 +93,7 @@ import com.ren42377.bimalaunch.ai.chat.ChatController
 import com.ren42377.bimalaunch.ai.lens.GooglePage
 import com.ren42377.bimalaunch.ai.lens.GoogleResults
 import com.ren42377.bimalaunch.ai.lens.encodeScreenshot
+import com.ren42377.bimalaunch.bridge.ExamPinningState
 import com.ren42377.bimalaunch.ui.ai.Action
 import com.ren42377.bimalaunch.ui.ai.Akar
 import com.ren42377.bimalaunch.ui.ai.AutoPanel
@@ -119,9 +119,7 @@ private enum class EdgeSide {
     Right
 }
 
-private const val MENU_HEIGHT_DP = 268f
 private val BubbleSize = 60.dp
-private val MenuHeight = MENU_HEIGHT_DP.dp
 private val MenuRow = 48.dp
 private const val IDLE_TUCK_DELAY_MS = 1_000L
 private const val FAST_HIDE_MS = 160
@@ -132,8 +130,6 @@ private const val AUTO_CARD_WIDTH_DP = 248f
 private const val AUTO_CARD_HEIGHT_DP = 376f
 private const val CHAT_MIN_WIDTH_DP = 220f
 private const val CHAT_MIN_HEIGHT_DP = 260f
-private const val DISMISS_ENTER_RADIUS_DP = 78f
-private const val DISMISS_EXIT_RADIUS_DP = 98f
 private val FADE_SPLIT = FloatlyMotion.fadeOutMilliseconds.toFloat() / FloatlyMotion.milliseconds
 
 @Stable
@@ -151,11 +147,23 @@ class InWebViewFloatOverlayState(
     internal var chatGpt by mutableStateOf<ChatGptPage>(ChatGptPage.Loading)
     internal var chatGptUrl by mutableStateOf(CHATGPT_HOME)
     internal var chatGptReloadNonce by mutableIntStateOf(0)
+    internal var chatGptPromptText by mutableStateOf<String?>(null)
+    internal var chatGptPromptNonce by mutableIntStateOf(0)
+    internal var autoEnabled by mutableStateOf(auto.isAutoEnabled())
+    internal var safeModeEnabled by mutableStateOf(false)
     internal var capturingHidden by mutableStateOf(false)
-    internal var dismissTargetVisible by mutableStateOf(false)
-    internal var bubbleOverDismiss by mutableStateOf(false)
+    internal var copyInProgress by mutableStateOf(false)
     internal var dragging by mutableStateOf(false)
     internal var resizing by mutableStateOf(false)
+    internal var tutorialStage by mutableStateOf<FloatTutorialStage>(
+        if (chat.isFloatTutorialCompleted()) FloatTutorialStage.None else FloatTutorialStage.WaitingVolumeUp
+    )
+
+    internal val isTutorialActive: Boolean
+        get() = tutorialStage !is FloatTutorialStage.None
+
+    internal val isLeftEdge: Boolean
+        get() = side == EdgeSide.Left
 
     internal var activeMorph by mutableStateOf<StageMorph?>(null)
     internal val morphProgress = Animatable(0f)
@@ -171,7 +179,7 @@ class InWebViewFloatOverlayState(
     private var autoAnchorY: Float? = null
     private var chatWidthPx: Float? = null
     private var chatHeightPx: Float? = null
-    private var resumeChatOnBubbleTap = false
+    private var resumePanelOnBubbleTap: Panel? = null
     private var capturedId = 0L
     private var morphId = 0L
 
@@ -187,9 +195,34 @@ class InWebViewFloatOverlayState(
     private var idleTuckJob: Job? = null
     private var dismissJob: Job? = null
     private var captureJob: Job? = null
-    private var revealJob: Job? = null
+    private var chatGptExtractJob: Job? = null
+    private var copyPageJob: Job? = null
     private var pendingShowFromHidden = false
     private var isCapturingGoogle = false
+
+    fun updateRuntimeConfig(safeMode: Boolean, autoAvailable: Boolean) {
+        val changed = safeModeEnabled != safeMode || autoEnabled != autoAvailable
+        safeModeEnabled = safeMode
+        autoEnabled = autoAvailable
+        if (!autoAvailable) {
+            auto.stopAll()
+            if (resumePanelOnBubbleTap == Panel.Auto) {
+                resumePanelOnBubbleTap = null
+            }
+            if (panel == Panel.Auto) {
+                panel = Panel.Bubble
+                bubbleTucked = true
+                if (visible) {
+                    currentBounds = targetBounds(Panel.Bubble, tucked = true)
+                    currentRadiusDp = settledRadiusDp(Panel.Bubble, tucked = true)
+                }
+            }
+        }
+        if (changed && visible && panel == Panel.Menu && !dragging && !resizing && activeMorph == null && stageSize.width > 0) {
+            currentBounds = targetBounds(Panel.Menu, tucked = false)
+            currentRadiusDp = settledRadiusDp(Panel.Menu, tucked = false)
+        }
+    }
 
     fun updateLayoutMetrics(size: IntSize, imeBottom: Int, density: Density) {
         val sizeChanged = stageSize != size
@@ -215,8 +248,6 @@ class InWebViewFloatOverlayState(
             activeMorph = null
             dragging = false
             resizing = false
-            dismissTargetVisible = false
-            bubbleOverDismiss = false
             currentBounds = targetBounds(panel, bubbleTucked)
             currentRadiusDp = settledRadiusDp(panel, bubbleTucked)
         } else if (imeChanged && visible && !dragging && !resizing && activeMorph == null) {
@@ -225,7 +256,42 @@ class InWebViewFloatOverlayState(
         }
     }
 
-    fun canSummonFromHidden(): Boolean = !visible || dismissJob?.isActive == true
+    /**
+     * Handles the hardware Volume Up trigger: advances past the initial tutorial dialog on
+     * first use, keeps the tutorial focused if already running, or spawns a clean default Float.
+     */
+    fun onVolumeUpPressed() {
+        when (val stage = tutorialStage) {
+            FloatTutorialStage.WaitingVolumeUp -> {
+                tutorialStage = FloatTutorialStage.TapBubble
+                summonFreshDefault()
+            }
+            FloatTutorialStage.TapBubble -> {
+                summonFreshDefault()
+            }
+            is FloatTutorialStage.MenuItemExplain,
+            is FloatTutorialStage.ToolOpening,
+            is FloatTutorialStage.ToolOpenedExplain -> {
+                val index = when (stage) {
+                    is FloatTutorialStage.MenuItemExplain -> stage.index
+                    is FloatTutorialStage.ToolOpening -> stage.index
+                    is FloatTutorialStage.ToolOpenedExplain -> stage.index
+                    else -> 0
+                }
+                if (!visible) {
+                    summonFreshDefault()
+                }
+                if (panel != Panel.Menu && activeMorph == null) {
+                    captureJob?.cancel()
+                    isCapturingGoogle = false
+                    capturingHidden = false
+                    showPanel(Panel.Menu)
+                }
+                tutorialStage = FloatTutorialStage.MenuItemExplain(index)
+            }
+            FloatTutorialStage.None -> summonFreshDefault()
+        }
+    }
 
     /**
      * Replaces any existing Float overlay (regardless of visibility or dragged state)
@@ -241,17 +307,6 @@ class InWebViewFloatOverlayState(
         startShowAnimation()
     }
 
-    fun showFromHidden() {
-        if (visible && dismissJob?.isActive != true) return
-        resetOverlayState(stopAi = false, resetToDefaultPlacement = false)
-        if (stageSize.width <= 0 || stageSize.height <= 0) {
-            visible = true
-            pendingShowFromHidden = true
-            return
-        }
-        startShowAnimation()
-    }
-
     private fun resetOverlayState(stopAi: Boolean, resetToDefaultPlacement: Boolean) {
         pendingShowFromHidden = false
         idleTuckJob?.cancel()
@@ -259,15 +314,15 @@ class InWebViewFloatOverlayState(
         dismissJob?.cancel()
         dismissJob = null
         captureJob?.cancel()
-        revealJob?.cancel()
+        chatGptExtractJob?.cancel()
+        copyPageJob?.cancel()
         isCapturingGoogle = false
         capturingHidden = false
+        copyInProgress = false
         activeMorph = null
         dragging = false
         resizing = false
-        dismissTargetVisible = false
-        bubbleOverDismiss = false
-        resumeChatOnBubbleTap = false
+        resumePanelOnBubbleTap = null
         if (stopAi) {
             chat.stop()
             auto.stopAll()
@@ -289,6 +344,7 @@ class InWebViewFloatOverlayState(
         chatGpt = ChatGptPage.Loading
         chatGptUrl = CHATGPT_HOME
         chatGptReloadNonce = 0
+        chatGptPromptText = null
         visible = false
     }
 
@@ -320,37 +376,38 @@ class InWebViewFloatOverlayState(
         motionJob?.cancel()
         dismissJob?.cancel()
         captureJob?.cancel()
-        revealJob?.cancel()
+        chatGptExtractJob?.cancel()
+        copyPageJob?.cancel()
         isCapturingGoogle = false
         capturingHidden = false
+        copyInProgress = false
         activeMorph = null
         dragging = false
         resizing = false
-        dismissTargetVisible = false
-        bubbleOverDismiss = false
         chat.stop()
         auto.stopAll()
         panel = Panel.Bubble
         bubbleTucked = false
-        resumeChatOnBubbleTap = false
+        resumePanelOnBubbleTap = null
         google = GooglePage.Idle
         chatGpt = ChatGptPage.Loading
         chatGptUrl = CHATGPT_HOME
+        chatGptPromptText = null
         visible = false
     }
 
-    private fun dismissFromTarget() {
-        if (!visible || dismissJob?.isActive == true) return
+    internal fun dismissFloatOverlay() {
+        if (!visible || dismissJob?.isActive == true || isTutorialActive) return
         idleTuckJob?.cancel()
         motionJob?.cancel()
         captureJob?.cancel()
-        revealJob?.cancel()
+        chatGptExtractJob?.cancel()
+        copyPageJob?.cancel()
         isCapturingGoogle = false
+        copyInProgress = false
         activeMorph = null
         dragging = false
         resizing = false
-        dismissTargetVisible = false
-        bubbleOverDismiss = false
         chat.stop()
         auto.stopAll()
         dismissJob = scope.launch {
@@ -361,54 +418,204 @@ class InWebViewFloatOverlayState(
             visible = false
             panel = Panel.Bubble
             bubbleTucked = false
-            resumeChatOnBubbleTap = false
+            resumePanelOnBubbleTap = null
             google = GooglePage.Idle
             chatGpt = ChatGptPage.Loading
             chatGptUrl = CHATGPT_HOME
+            chatGptPromptText = null
             revealAlpha.snapTo(1f)
         }
     }
 
     internal fun handleBubbleTap() {
         if (!visible || capturingHidden || activeMorph != null || isCapturingGoogle) return
-        if (resumeChatOnBubbleTap) {
-            showPanel(Panel.Chat)
-        } else {
+        if (tutorialStage == FloatTutorialStage.TapBubble) {
+            resumePanelOnBubbleTap = null
+            tutorialStage = FloatTutorialStage.MenuItemExplain(0)
             showPanel(Panel.Menu)
+            return
+        }
+        if (isTutorialActive) return
+        when (resumePanelOnBubbleTap) {
+            Panel.Chat -> showPanel(Panel.Chat)
+            Panel.Auto -> if (autoEnabled) showPanel(Panel.Auto) else {
+                resumePanelOnBubbleTap = null
+                showPanel(Panel.Menu)
+            }
+            else -> showPanel(Panel.Menu)
         }
     }
 
     internal fun handleBubbleLongPress() {
-        if (!visible || capturingHidden || activeMorph != null || isCapturingGoogle) return
-        resumeChatOnBubbleTap = false
+        if (!visible || capturingHidden || activeMorph != null || isCapturingGoogle || isTutorialActive) return
+        resumePanelOnBubbleTap = null
         showPanel(Panel.Menu)
     }
 
     internal fun openPanel(next: Panel) {
-        if (next != Panel.Chat) {
-            resumeChatOnBubbleTap = false
+        if (next == Panel.Auto && !autoEnabled) return
+        if (next != Panel.Chat && next != Panel.Auto) {
+            resumePanelOnBubbleTap = null
         }
         showPanel(next)
     }
 
-    internal fun dismissChatToBubble() {
-        if (panel != Panel.Chat || !visible || capturingHidden || isCapturingGoogle || activeMorph != null) return
-        resumeChatOnBubbleTap = true
-        showPanel(Panel.Bubble)
+    internal fun openChatGpt(
+        extractPageText: suspend () -> String?,
+        copyToClipboard: (String) -> Unit
+    ) {
+        if (!visible || isCapturingGoogle || activeMorph != null) return
+        resumePanelOnBubbleTap = null
+        chatGptExtractJob?.cancel()
+        showPanel(Panel.ChatGpt)
+        chatGptExtractJob = scope.launch {
+            val extracted = extractPageText()?.trim().orEmpty()
+            if (extracted.isNotBlank()) {
+                copyToClipboard(extracted)
+                chatGptPromptText = extracted
+                chatGptPromptNonce += 1
+            }
+        }
+    }
+
+    internal fun copyCurrentPageText(
+        extractPageText: suspend () -> String?,
+        onCopied: (String) -> Unit,
+        onEmpty: () -> Unit
+    ) {
+        if (copyInProgress) return
+        copyPageJob?.cancel()
+        copyPageJob = scope.launch {
+            copyInProgress = true
+            try {
+                val extracted = extractPageText()?.trim().orEmpty()
+                if (extracted.isNotBlank()) {
+                    onCopied(extracted)
+                } else {
+                    onEmpty()
+                }
+            } finally {
+                copyInProgress = false
+            }
+        }
+    }
+
+    internal fun syncTutorialToolOpenedIfReady() {
+        val current = tutorialStage as? FloatTutorialStage.ToolOpening ?: return
+        val expectedPanel = when (current.item) {
+            FloatMenuItemId.CHAT -> Panel.Chat
+            FloatMenuItemId.GOOGLE -> Panel.Google
+            FloatMenuItemId.CHATGPT -> Panel.ChatGpt
+            FloatMenuItemId.AUTO -> Panel.Auto
+            else -> return
+        }
+        if (panel == expectedPanel && activeMorph == null && !capturingHidden) {
+            tutorialStage = FloatTutorialStage.ToolOpenedExplain(current.index, current.item)
+        }
+    }
+
+    internal fun handleTutorialMenuItemTap(
+        item: FloatMenuItemId,
+        openGoogle: () -> Unit,
+        openChatGpt: () -> Unit,
+        copyPage: () -> Unit,
+        togglePinning: () -> Unit
+    ) {
+        val current = tutorialStage as? FloatTutorialStage.MenuItemExplain ?: return
+        val queue = buildFloatTutorialQueue(autoEnabled = autoEnabled, safeMode = safeModeEnabled)
+        val expected = queue.getOrNull(current.index) ?: return
+        if (item != expected) return
+
+        when (item) {
+            FloatMenuItemId.CHAT -> {
+                // Hide the menu callout right when the tool button is pressed.
+                tutorialStage = FloatTutorialStage.ToolOpening(current.index, item)
+                openPanel(Panel.Chat)
+            }
+            FloatMenuItemId.GOOGLE -> {
+                tutorialStage = FloatTutorialStage.ToolOpening(current.index, item)
+                openGoogle()
+            }
+            FloatMenuItemId.CHATGPT -> {
+                tutorialStage = FloatTutorialStage.ToolOpening(current.index, item)
+                openChatGpt()
+            }
+            FloatMenuItemId.AUTO -> {
+                tutorialStage = FloatTutorialStage.ToolOpening(current.index, item)
+                openPanel(Panel.Auto)
+            }
+            FloatMenuItemId.COPY -> {
+                copyPage()
+                advanceTutorialMenuIndex(current.index)
+            }
+            FloatMenuItemId.PINNING -> {
+                togglePinning()
+                advanceTutorialMenuIndex(current.index)
+            }
+            FloatMenuItemId.EXIT, FloatMenuItemId.CLOSE_FLOAT -> {
+                advanceTutorialMenuIndex(current.index)
+            }
+        }
+    }
+
+    internal fun advanceTutorialMenuIndex(completedIndex: Int) {
+        val queue = buildFloatTutorialQueue(autoEnabled = autoEnabled, safeMode = safeModeEnabled)
+        val next = completedIndex + 1
+        if (next >= queue.size) {
+            completeFloatTutorial()
+        } else {
+            tutorialStage = FloatTutorialStage.MenuItemExplain(next)
+        }
+    }
+
+    internal fun handleTutorialOpenedScreenTap() {
+        val current = tutorialStage as? FloatTutorialStage.ToolOpenedExplain ?: return
+        captureJob?.cancel()
+        isCapturingGoogle = false
+        capturingHidden = false
+        scope.launch {
+            if (revealAlpha.value < 1f) {
+                revealAlpha.snapTo(1f)
+            }
+        }
+        val queue = buildFloatTutorialQueue(autoEnabled = autoEnabled, safeMode = safeModeEnabled)
+        val next = current.index + 1
+        if (next >= queue.size) {
+            completeFloatTutorial()
+        } else {
+            tutorialStage = FloatTutorialStage.MenuItemExplain(next)
+            showPanel(Panel.Menu)
+        }
+    }
+
+    private fun completeFloatTutorial() {
+        chat.setFloatTutorialCompleted(true)
+        tutorialStage = FloatTutorialStage.None
+        resumePanelOnBubbleTap = null
+        showPanel(Panel.Bubble, tucked = false)
     }
 
     internal fun handleChatBack(): Boolean {
         if (!visible || capturingHidden || panel == Panel.Bubble || activeMorph != null) return false
+        if (isTutorialActive) {
+            if (tutorialStage is FloatTutorialStage.ToolOpenedExplain) {
+                handleTutorialOpenedScreenTap()
+            }
+            return true
+        }
         when (panel) {
             Panel.Chat -> {
-                resumeChatOnBubbleTap = false
+                resumePanelOnBubbleTap = null
                 showPanel(Panel.Menu)
             }
             Panel.Google -> showPanel(Panel.Menu)
             Panel.ChatGpt -> showPanel(Panel.Menu)
-            Panel.Auto -> showPanel(Panel.Menu)
+            Panel.Auto -> {
+                resumePanelOnBubbleTap = null
+                showPanel(Panel.Menu)
+            }
             Panel.Menu -> {
-                resumeChatOnBubbleTap = false
+                resumePanelOnBubbleTap = null
                 showPanel(Panel.Bubble, tucked = true)
             }
             Panel.Bubble -> return false
@@ -418,15 +625,23 @@ class InWebViewFloatOverlayState(
 
     internal fun handleOutsideTap() {
         if (!visible || capturingHidden || activeMorph != null || isCapturingGoogle) return
+        if (isTutorialActive) {
+            if (tutorialStage is FloatTutorialStage.ToolOpenedExplain) {
+                handleTutorialOpenedScreenTap()
+            }
+            return
+        }
         when (panel) {
-            Panel.Chat -> dismissChatToBubble()
-            Panel.Google, Panel.ChatGpt -> {
-                resumeChatOnBubbleTap = false
+            Panel.Chat -> {
+                resumePanelOnBubbleTap = Panel.Chat
                 showPanel(Panel.Bubble, tucked = true)
             }
-            Panel.Auto -> showPanel(Panel.Bubble)
-            Panel.Menu -> {
-                resumeChatOnBubbleTap = false
+            Panel.Auto -> {
+                resumePanelOnBubbleTap = Panel.Auto
+                showPanel(Panel.Bubble, tucked = true)
+            }
+            Panel.Google, Panel.ChatGpt, Panel.Menu -> {
+                resumePanelOnBubbleTap = null
                 showPanel(Panel.Bubble, tucked = true)
             }
             Panel.Bubble -> Unit
@@ -440,8 +655,6 @@ class InWebViewFloatOverlayState(
         idleTuckJob?.cancel()
         dragging = false
         resizing = false
-        bubbleOverDismiss = false
-        dismissTargetVisible = false
 
         val start = if (currentBounds.width > 0f && currentBounds.height > 0f) {
             currentBounds
@@ -468,12 +681,17 @@ class InWebViewFloatOverlayState(
                 endAlpha = morphEndAlpha
             ) {
                 if (previous == Panel.Google) google = GooglePage.Idle
-                if (previous == Panel.ChatGpt) chatGpt = ChatGptPage.Loading
+                if (previous == Panel.ChatGpt) {
+                    chatGptExtractJob?.cancel()
+                    chatGpt = ChatGptPage.Loading
+                    chatGptPromptText = null
+                }
                 bubbleTucked = targetTucked
                 panel = next
                 currentBounds = end
                 currentRadiusDp = endRadius
             }
+            syncTutorialToolOpenedIfReady()
             if (next == Panel.Bubble && !targetTucked) {
                 scheduleBubbleTuck()
             }
@@ -482,10 +700,12 @@ class InWebViewFloatOverlayState(
 
     private fun scheduleBubbleTuck() {
         idleTuckJob?.cancel()
-        if (!visible || panel != Panel.Bubble || dismissJob?.isActive == true) return
+        if (!visible || panel != Panel.Bubble || dismissJob?.isActive == true || isTutorialActive) return
         idleTuckJob = scope.launch {
             delay(IDLE_TUCK_DELAY_MS)
-            if (!visible || panel != Panel.Bubble || dragging || activeMorph != null || isCapturingGoogle) {
+            if (!visible || panel != Panel.Bubble || dragging || activeMorph != null ||
+                isCapturingGoogle || isTutorialActive
+            ) {
                 return@launch
             }
             val start = currentBounds
@@ -575,16 +795,14 @@ class InWebViewFloatOverlayState(
         onFailureToast: (String) -> Unit
     ) {
         if (!visible || isCapturingGoogle || activeMorph != null || stageSize.width <= 0) return
-        resumeChatOnBubbleTap = false
+        resumePanelOnBubbleTap = null
         idleTuckJob?.cancel()
         dragging = false
         resizing = false
-        dismissTargetVisible = false
         captureJob?.cancel()
         captureJob = scope.launch {
             isCapturingGoogle = true
             motionJob?.cancel()
-            revealJob?.cancel()
             var capturedBytes: ByteArray? = null
             try {
                 revealAlpha.animateTo(
@@ -646,6 +864,7 @@ class InWebViewFloatOverlayState(
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = REVEAL_MS, easing = FloatlyMotion.curve)
             )
+            syncTutorialToolOpenedIfReady()
         }
     }
 
@@ -656,15 +875,13 @@ class InWebViewFloatOverlayState(
     }
 
     internal fun startDrag(stagePointer: Offset) {
-        if (!visible || capturingHidden || isCapturingGoogle || activeMorph != null) return
+        if (!visible || capturingHidden || isCapturingGoogle || activeMorph != null || isTutorialActive) return
         if (panel !in setOf(Panel.Bubble, Panel.Menu, Panel.Chat, Panel.Auto)) return
         idleTuckJob?.cancel()
         motionJob?.cancel()
         if (panel == Panel.Bubble) {
             bubbleTucked = false
-            bubbleOverDismiss = false
             currentRadiusDp = settledRadiusDp(Panel.Bubble, tucked = false)
-            dismissTargetVisible = true
         }
         val clamped = if (panel == Panel.Bubble) {
             clampBubble(currentBounds)
@@ -678,8 +895,8 @@ class InWebViewFloatOverlayState(
         currentBounds = clamped
     }
 
-    internal fun dragTo(stagePointer: Offset, performClockTickHaptic: () -> Unit) {
-        if (!visible || capturingHidden || isCapturingGoogle || activeMorph != null) return
+    internal fun dragTo(stagePointer: Offset) {
+        if (!visible || capturingHidden || isCapturingGoogle || activeMorph != null || isTutorialActive) return
         if (panel !in setOf(Panel.Bubble, Panel.Menu, Panel.Chat, Panel.Auto)) return
         if (!dragging) {
             startDrag(stagePointer)
@@ -693,36 +910,6 @@ class InWebViewFloatOverlayState(
             right = dragStartBounds.right + dx,
             bottom = dragStartBounds.bottom + dy
         )
-
-        if (panel == Panel.Bubble) {
-            val (targetX, targetY) = dismissTargetCenter()
-            val inside = isInsideDismissZone(
-                bubbleCenterX = moved.centerX,
-                bubbleCenterY = moved.centerY,
-                targetCenterX = targetX,
-                targetCenterY = targetY,
-                enterRadiusPx = dp(DISMISS_ENTER_RADIUS_DP),
-                exitRadiusPx = dp(DISMISS_EXIT_RADIUS_DP),
-                currentlyInside = bubbleOverDismiss
-            )
-            if (inside != bubbleOverDismiss) {
-                bubbleOverDismiss = inside
-                if (inside) {
-                    performClockTickHaptic()
-                }
-            }
-            if (inside) {
-                val halfW = moved.width * 0.5f
-                val halfH = moved.height * 0.5f
-                currentBounds = ScreenBounds(
-                    left = targetX - halfW,
-                    top = targetY - halfH,
-                    right = targetX + halfW,
-                    bottom = targetY + halfH
-                )
-                return
-            }
-        }
 
         val clamped = if (panel == Panel.Bubble) clampBubble(moved) else clampCard(moved, panel)
         if (clamped.left != moved.left) {
@@ -739,17 +926,7 @@ class InWebViewFloatOverlayState(
     }
 
     internal fun finishDrag() {
-        val wasDragging = dragging
         dragging = false
-        val shouldDismiss = wasDragging && panel == Panel.Bubble && bubbleOverDismiss
-        bubbleOverDismiss = false
-        if (panel == Panel.Bubble) {
-            dismissTargetVisible = false
-        }
-        if (shouldDismiss) {
-            dismissFromTarget()
-            return
-        }
         if (!visible || panel !in setOf(Panel.Bubble, Panel.Menu, Panel.Chat, Panel.Auto) || activeMorph != null) {
             return
         }
@@ -800,7 +977,9 @@ class InWebViewFloatOverlayState(
     }
 
     internal fun startResize(stagePointer: Offset) {
-        if (!visible || capturingHidden || isCapturingGoogle || activeMorph != null || panel != Panel.Chat) return
+        if (!visible || capturingHidden || isCapturingGoogle || activeMorph != null ||
+            panel != Panel.Chat || isTutorialActive
+        ) return
         idleTuckJob?.cancel()
         motionJob?.cancel()
         dragging = false
@@ -810,7 +989,9 @@ class InWebViewFloatOverlayState(
     }
 
     internal fun resizeTo(stagePointer: Offset) {
-        if (!visible || capturingHidden || isCapturingGoogle || activeMorph != null || panel != Panel.Chat) return
+        if (!visible || capturingHidden || isCapturingGoogle || activeMorph != null ||
+            panel != Panel.Chat || isTutorialActive
+        ) return
         if (!resizing) {
             startResize(stagePointer)
             return
@@ -862,13 +1043,6 @@ class InWebViewFloatOverlayState(
         }
     }
 
-    internal fun dismissTargetCenter(): Pair<Float, Float> {
-        val safe = safeBounds(includeIme = false)
-        val cx = safe.centerX
-        val cy = (safe.bottom - dp(56f)).coerceAtLeast(safe.top + dp(44f))
-        return cx to cy
-    }
-
     private fun Panel.respectsIme(): Boolean = this == Panel.Chat || this == Panel.ChatGpt
 
     private fun safeBounds(includeIme: Boolean = panel.respectsIme()): ScreenBounds {
@@ -881,7 +1055,6 @@ class InWebViewFloatOverlayState(
 
     private fun targetBounds(target: Panel, tucked: Boolean): ScreenBounds {
         val safe = safeBounds(includeIme = target.respectsIme())
-        val magnetized = true
         val gap = dp(EDGE_GAP_DP)
         val maxCompactWidth = (safe.width - gap * 2f).coerceAtLeast(1f)
         val maxCompactHeight = (safe.height - gap * 2f).coerceAtLeast(1f)
@@ -905,15 +1078,20 @@ class InWebViewFloatOverlayState(
                 (chatHeightPx ?: defaultCompactHeight).coerceIn(minH, maxCompactHeight)
             }
             Panel.Bubble -> minOf(safe.height, dp(60f))
-            Panel.Menu -> minOf(safe.height, dp(MENU_HEIGHT_DP))
+            Panel.Menu -> {
+                val menuHeight = computeFloatMenuHeightDp(
+                    autoEnabled = autoEnabled,
+                    showPinning = !safeModeEnabled
+                )
+                minOf(safe.height, dp(menuHeight))
+            }
         }
         val edgeGap = if (tucked) 0f else gap
         val hidden = if (tucked) width * 0.75f else 0f
-        val x = if (magnetized) {
-            if (side == EdgeSide.Left) safe.left + edgeGap - hidden
-            else safe.right - edgeGap - width + hidden
+        val x = if (side == EdgeSide.Left) {
+            safe.left + edgeGap - hidden
         } else {
-            safe.centerX - width * 0.5f
+            safe.right - edgeGap - width + hidden
         }
         val y = when (target) {
             Panel.Bubble, Panel.Menu -> anchorY ?: (safe.top + safe.height / 3f)
@@ -993,6 +1171,8 @@ fun InWebViewFloatOverlay(
     safeMode: Boolean,
     strings: AppStrings,
     captureWebViewBitmap: suspend () -> Bitmap?,
+    extractWebViewText: suspend () -> String?,
+    onTogglePinning: () -> Boolean,
     onPickImages: () -> Unit,
     onExitToMainMenu: () -> Unit,
     modifier: Modifier = Modifier
@@ -1003,20 +1183,37 @@ fun InWebViewFloatOverlay(
         val density = LocalDensity.current
         val focusManager = LocalFocusManager.current
         val keyboardController = LocalSoftwareKeyboardController.current
-        val view = LocalView.current
-        val haptics = LocalHapticFeedback.current
         val colors = LocalBimaColors.current
 
+        val chatState by state.chat.state.collectAsState()
+        val autoAvailable = remember(chatState) { state.auto.isAutoEnabled() }
+        LaunchedEffect(safeMode, autoAvailable) {
+            state.updateRuntimeConfig(safeMode = safeMode, autoAvailable = autoAvailable)
+        }
+
         val currentCapture by rememberUpdatedState(captureWebViewBitmap)
+        val currentExtractText by rememberUpdatedState(extractWebViewText)
+        val currentTogglePinning by rememberUpdatedState(onTogglePinning)
         val currentPickImages by rememberUpdatedState(onPickImages)
         val currentExitToMainMenu by rememberUpdatedState(onExitToMainMenu)
         val currentCopiedToast by rememberUpdatedState(strings.overlayCopiedToast)
+        val currentEmptyCopyToast by rememberUpdatedState(strings.overlayCopyEmptyToast)
+        val currentPinOnToast by rememberUpdatedState(strings.overlayPinningActiveToast)
+        val currentPinOffToast by rememberUpdatedState(strings.overlayPinningInactiveToast)
 
-        fun copyText(value: String) {
+        fun copyText(value: String, showToast: Boolean = true) {
             if (value.isBlank()) return
             val manager = context.getSystemService(ClipboardManager::class.java)
             manager?.setPrimaryClip(ClipData.newPlainText("BimaLaunch", value))
-            Toast.makeText(context, currentCopiedToast, Toast.LENGTH_SHORT).show()
+            if (showToast) {
+                Toast.makeText(context, currentCopiedToast, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        val showPinning = !safeMode
+        val devicePinned = ExamPinningState.isDevicePinned
+        val tutorialQueue = remember(autoAvailable, safeMode) {
+            buildFloatTutorialQueue(autoEnabled = autoAvailable, safeMode = safeMode)
         }
 
         val imeBottomPx = WindowInsets.ime.exclude(WindowInsets.systemBars).getBottom(density).coerceAtLeast(0)
@@ -1034,6 +1231,11 @@ fun InWebViewFloatOverlay(
                 state.updateLayoutMetrics(IntSize(widthPx, heightPx), imeBottomPx, density)
             }
 
+            VolumeUpTutorialDialog(
+                visible = state.tutorialStage == FloatTutorialStage.WaitingVolumeUp,
+                strings = strings
+            )
+
             if (!state.visible || state.stageSize.width <= 0 || state.stageSize.height <= 0) {
                 return@BoxWithConstraints
             }
@@ -1042,6 +1244,7 @@ fun InWebViewFloatOverlay(
             var cardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
             var dragHandleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
             var resizeHandleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+            val menuItemBounds = remember { mutableStateMapOf<FloatMenuItemId, ScreenBounds>() }
 
             val activeMorph = state.activeMorph
             val frame = activeMorph?.evaluate(
@@ -1072,8 +1275,12 @@ fun InWebViewFloatOverlay(
                     .fillMaxSize()
                     .onGloballyPositioned { stageCoords = it }
             ) {
-                // Full-stage outside-tap receiver ONLY when an expanded panel is open (never for Bubble).
-                if (state.panel != Panel.Bubble && activeMorph == null && !state.capturingHidden) {
+                // Full-stage outside-tap receiver ONLY when an expanded panel is open outside tutorial.
+                if (state.panel != Panel.Bubble &&
+                    activeMorph == null &&
+                    !state.capturingHidden &&
+                    !state.isTutorialActive
+                ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1088,48 +1295,7 @@ fun InWebViewFloatOverlay(
                     )
                 }
 
-                // Bottom-center circular X target displayed while dragging the Bubble; kept in a fixed offset Box
-                // so enter and exit scale and slide animations run cleanly around the target center.
-                val (targetCx, targetCy) = state.dismissTargetCenter()
-                val targetBoxSizePx = with(density) { 88.dp.roundToPx() }
-                Box(
-                    modifier = Modifier.offset {
-                        IntOffset(
-                            x = (targetCx - targetBoxSizePx * 0.5f).roundToInt(),
-                            y = (targetCy - targetBoxSizePx * 0.5f).roundToInt()
-                        )
-                    }
-                ) {
-                    val showDismissTarget = state.dismissTargetVisible && !state.capturingHidden
-                    AnimatedVisibility(
-                        visible = showDismissTarget,
-                        enter = fadeIn(tween(180, easing = BimaMotion.EaseOutSnappy)) +
-                            scaleIn(
-                                initialScale = 0.72f,
-                                animationSpec = tween(220, easing = BimaMotion.EaseOutSnappy)
-                            ) +
-                            slideInVertically(
-                                initialOffsetY = { it / 2 },
-                                animationSpec = tween(220, easing = BimaMotion.EaseOutSnappy)
-                            ),
-                        exit = fadeOut(tween(140, easing = BimaMotion.EaseOutSnappy)) +
-                            scaleOut(
-                                targetScale = 0.72f,
-                                animationSpec = tween(140, easing = BimaMotion.EaseOutSnappy)
-                            ) +
-                            slideOutVertically(
-                                targetOffsetY = { it / 2 },
-                                animationSpec = tween(140, easing = BimaMotion.EaseOutSnappy)
-                            )
-                    ) {
-                        BubbleDismissTarget(
-                            visible = showDismissTarget,
-                            hovered = state.bubbleOverDismiss
-                        )
-                    }
-                }
-
-                // Floating card (Bubble, Menu, Chat, or Google Lens).
+                // Floating card (Bubble, Menu, Chat, Google Lens, ChatGPT, or Auto).
                 val cardShape = RoundedCornerShape(displayRadiusDp.dp)
                 val gestureExclusion = if (displayPanel == Panel.Bubble) {
                     Modifier.systemGestureExclusion()
@@ -1147,45 +1313,102 @@ fun InWebViewFloatOverlay(
                     }
                 }
 
-                val draggable = Modifier
-                    .onGloballyPositioned { dragHandleCoords = it }
-                    .pointerInput(displayPanel) {
-                        detectDragGestures(
-                            onDragStart = { startOffset ->
-                                state.startDrag(toStageOffset(dragHandleCoords, startOffset))
-                            },
-                            onDragEnd = { state.finishDrag() },
-                            onDragCancel = { state.finishDrag() },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                state.dragTo(toStageOffset(dragHandleCoords, change.position)) {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                    } else {
-                                        haptics.performHapticFeedback(
-                                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
-                                        )
-                                    }
+                val draggable = if (state.isTutorialActive) {
+                    Modifier
+                } else {
+                    Modifier
+                        .onGloballyPositioned { dragHandleCoords = it }
+                        .pointerInput(displayPanel) {
+                            detectDragGestures(
+                                onDragStart = { startOffset ->
+                                    state.startDrag(toStageOffset(dragHandleCoords, startOffset))
+                                },
+                                onDragEnd = { state.finishDrag() },
+                                onDragCancel = { state.finishDrag() },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    state.dragTo(toStageOffset(dragHandleCoords, change.position))
                                 }
-                            }
-                        )
-                    }
+                            )
+                        }
+                }
 
-                val resizable = Modifier
-                    .onGloballyPositioned { resizeHandleCoords = it }
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = { startOffset ->
-                                state.startResize(toStageOffset(resizeHandleCoords, startOffset))
-                            },
-                            onDragEnd = { state.finishResize() },
-                            onDragCancel = { state.finishResize() },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                state.resizeTo(toStageOffset(resizeHandleCoords, change.position))
-                            }
-                        )
-                    }
+                val resizable = if (state.isTutorialActive) {
+                    Modifier
+                } else {
+                    Modifier
+                        .onGloballyPositioned { resizeHandleCoords = it }
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { startOffset ->
+                                    state.startResize(toStageOffset(resizeHandleCoords, startOffset))
+                                },
+                                onDragEnd = { state.finishResize() },
+                                onDragCancel = { state.finishResize() },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    state.resizeTo(toStageOffset(resizeHandleCoords, change.position))
+                                }
+                            )
+                        }
+                }
+
+                val currentTutorialStage = state.tutorialStage
+                val highlightedMenuItem = (currentTutorialStage as? FloatTutorialStage.MenuItemExplain)?.let {
+                    tutorialQueue.getOrNull(it.index)
+                }
+
+                val runCopyPage: () -> Unit = {
+                    state.copyCurrentPageText(
+                        extractPageText = { currentExtractText() },
+                        onCopied = { text -> copyText(text, showToast = true) },
+                        onEmpty = {
+                            Toast.makeText(context, currentEmptyCopyToast, Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                }
+                val runTogglePinning: () -> Unit = {
+                    val nowPinned = currentTogglePinning()
+                    Toast.makeText(
+                        context,
+                        if (nowPinned) currentPinOnToast else currentPinOffToast,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                val runOpenGoogle: () -> Unit = {
+                    state.openGoogleLens(
+                        captureBitmap = { currentCapture() },
+                        onFailureToast = { msg ->
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                }
+                val runOpenChatGpt: () -> Unit = {
+                    state.openChatGpt(
+                        extractPageText = { currentExtractText() },
+                        copyToClipboard = { text -> copyText(text, showToast = false) }
+                    )
+                }
+
+                // Render TapBubble and MenuItemExplain behind the Float card so menu buttons stay clickable;
+                // ToolOpenedExplain is rendered above the Float card below.
+                if (state.isTutorialActive && currentTutorialStage !is FloatTutorialStage.ToolOpenedExplain) {
+                    FloatTutorialOverlayLayer(
+                        stage = currentTutorialStage,
+                        queue = tutorialQueue,
+                        stageSize = state.stageSize,
+                        bubbleBounds = displayBounds,
+                        menuItemBounds = menuItemBounds,
+                        capturingHidden = state.capturingHidden,
+                        isMorphing = activeMorph != null,
+                        isLeftEdge = state.isLeftEdge,
+                        strings = strings,
+                        onDismissActionStep = { idx ->
+                            state.advanceTutorialMenuIndex(idx)
+                        },
+                        onCloseOpenedTool = {}
+                    )
+                }
 
                 Box(
                     modifier = Modifier
@@ -1202,8 +1425,6 @@ fun InWebViewFloatOverlay(
                         .border(1.dp, colors.borderSubtle, cardShape)
                 ) {
                     if (activeMorph != null && !activeMorph.isSamePanel && frame != null) {
-                        // Measure outgoing and incoming panels at their settled dimensions so
-                        // ChatPanel and MenuContent never squish or reflow mid-morph.
                         Layout(
                             modifier = Modifier.fillMaxSize(),
                             content = {
@@ -1218,6 +1439,9 @@ fun InWebViewFloatOverlay(
                                         chatGpt = state.chatGpt,
                                         chat = state.chat,
                                         auto = state.auto,
+                                        autoEnabled = autoAvailable,
+                                        showPinning = showPinning,
+                                        isDevicePinned = devicePinned,
                                         safeMode = safeMode,
                                         strings = strings
                                     )
@@ -1233,6 +1457,9 @@ fun InWebViewFloatOverlay(
                                         chatGpt = state.chatGpt,
                                         chat = state.chat,
                                         auto = state.auto,
+                                        autoEnabled = autoAvailable,
+                                        showPinning = showPinning,
+                                        isDevicePinned = devicePinned,
                                         safeMode = safeMode,
                                         strings = strings
                                     )
@@ -1258,6 +1485,7 @@ fun InWebViewFloatOverlay(
                         when (state.panel) {
                             Panel.Bubble -> if (!state.capturingHidden) {
                                 BubbleContent(
+                                    pulsePrompt = currentTutorialStage == FloatTutorialStage.TapBubble,
                                     modifier = draggable.combinedClickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
@@ -1271,16 +1499,47 @@ fun InWebViewFloatOverlay(
                                 MenuContent(
                                     modifier = draggable,
                                     enabled = true,
-                                    open = { state.openPanel(it) },
-                                    openGoogle = {
-                                        state.openGoogleLens(
-                                            captureBitmap = { currentCapture() },
-                                            onFailureToast = { msg ->
-                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                            }
-                                        )
+                                    autoEnabled = autoAvailable,
+                                    showPinning = showPinning,
+                                    isDevicePinned = devicePinned,
+                                    copyBusy = state.copyInProgress,
+                                    highlightedTutorialItem = highlightedMenuItem,
+                                    tutorialMode = state.isTutorialActive,
+                                    strings = strings,
+                                    onItemPositioned = { itemId, coords ->
+                                        val stage = stageCoords
+                                        if (stage != null && stage.isAttached && coords.isAttached) {
+                                            val topLeft = stage.localPositionOf(coords, Offset.Zero)
+                                            menuItemBounds[itemId] = ScreenBounds(
+                                                left = topLeft.x,
+                                                top = topLeft.y,
+                                                right = topLeft.x + coords.size.width.toFloat(),
+                                                bottom = topLeft.y + coords.size.height.toFloat()
+                                            )
+                                        }
                                     },
-                                    exitToMainMenu = { currentExitToMainMenu() }
+                                    onSelectItem = { itemId ->
+                                        if (state.isTutorialActive) {
+                                            state.handleTutorialMenuItemTap(
+                                                item = itemId,
+                                                openGoogle = runOpenGoogle,
+                                                openChatGpt = runOpenChatGpt,
+                                                copyPage = runCopyPage,
+                                                togglePinning = runTogglePinning
+                                            )
+                                        } else {
+                                            when (itemId) {
+                                                FloatMenuItemId.CHAT -> state.openPanel(Panel.Chat)
+                                                FloatMenuItemId.GOOGLE -> runOpenGoogle()
+                                                FloatMenuItemId.CHATGPT -> runOpenChatGpt()
+                                                FloatMenuItemId.AUTO -> state.openPanel(Panel.Auto)
+                                                FloatMenuItemId.COPY -> runCopyPage()
+                                                FloatMenuItemId.PINNING -> runTogglePinning()
+                                                FloatMenuItemId.EXIT -> currentExitToMainMenu()
+                                                FloatMenuItemId.CLOSE_FLOAT -> state.dismissFloatOverlay()
+                                            }
+                                        }
+                                    }
                                 )
                             }
                             Panel.Chat -> ChatContainerContent(
@@ -1291,7 +1550,7 @@ fun InWebViewFloatOverlay(
                                 dragModifier = draggable,
                                 resizeModifier = resizable,
                                 onPickImages = { currentPickImages() },
-                                onCopyText = ::copyText,
+                                onCopyText = { text -> copyText(text, showToast = true) },
                                 onBack = {
                                     keyboardController?.hide()
                                     focusManager.clearFocus()
@@ -1307,14 +1566,7 @@ fun InWebViewFloatOverlay(
                                     ),
                                 strings = strings,
                                 uploadFinished = state::finishUpload,
-                                retryCapture = {
-                                    state.openGoogleLens(
-                                        captureBitmap = { currentCapture() },
-                                        onFailureToast = { msg ->
-                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                        }
-                                    )
-                                }
+                                retryCapture = runOpenGoogle
                             )
                             Panel.ChatGpt -> ChatGptContent(
                                 page = state.chatGpt,
@@ -1322,6 +1574,13 @@ fun InWebViewFloatOverlay(
                                 reloadNonce = state.chatGptReloadNonce,
                                 mountWebView = !state.capturingHidden,
                                 handleBack = state.visible && state.panel == Panel.ChatGpt && activeMorph == null,
+                                pendingPromptNonce = state.chatGptPromptNonce,
+                                pendingPromptText = state.chatGptPromptText,
+                                onPromptInserted = { insertedNonce ->
+                                    if (state.chatGptPromptNonce == insertedNonce) {
+                                        state.chatGptPromptText = null
+                                    }
+                                },
                                 strings = strings,
                                 onStateChange = { state.chatGpt = it },
                                 onUrlChange = { state.chatGptUrl = it },
@@ -1341,6 +1600,36 @@ fun InWebViewFloatOverlay(
                             )
                         }
                     }
+
+                    // Prevent accidental interaction with opened tool panel contents during tutorial walkthrough;
+                    // tapping anywhere on the tool closes back to the menu and moves to the next tool.
+                    if (currentTutorialStage is FloatTutorialStage.ToolOpenedExplain && !state.capturingHidden) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { state.handleTutorialOpenedScreenTap() }
+                        )
+                    }
+                }
+
+                // Render the opened-tool tutorial speech bubble ABOVE the opened Float card.
+                if (currentTutorialStage is FloatTutorialStage.ToolOpenedExplain) {
+                    FloatTutorialOverlayLayer(
+                        stage = currentTutorialStage,
+                        queue = tutorialQueue,
+                        stageSize = state.stageSize,
+                        bubbleBounds = displayBounds,
+                        menuItemBounds = menuItemBounds,
+                        capturingHidden = state.capturingHidden,
+                        isMorphing = activeMorph != null,
+                        isLeftEdge = state.isLeftEdge,
+                        strings = strings,
+                        onDismissActionStep = {},
+                        onCloseOpenedTool = { state.handleTutorialOpenedScreenTap() }
+                    )
                 }
             }
         }
@@ -1354,12 +1643,27 @@ private fun PanelStaticContent(
     chatGpt: ChatGptPage,
     chat: ChatController,
     auto: AutoController,
+    autoEnabled: Boolean,
+    showPinning: Boolean,
+    isDevicePinned: Boolean,
     safeMode: Boolean,
     strings: AppStrings
 ) {
     when (panel) {
-        Panel.Bubble -> BubbleContent(Modifier)
-        Panel.Menu -> MenuContent(Modifier, enabled = false, open = {}, openGoogle = {}, exitToMainMenu = {})
+        Panel.Bubble -> BubbleContent(pulsePrompt = false, modifier = Modifier)
+        Panel.Menu -> MenuContent(
+            modifier = Modifier,
+            enabled = false,
+            autoEnabled = autoEnabled,
+            showPinning = showPinning,
+            isDevicePinned = isDevicePinned,
+            copyBusy = false,
+            highlightedTutorialItem = null,
+            tutorialMode = false,
+            strings = strings,
+            onItemPositioned = { _, _ -> },
+            onSelectItem = {}
+        )
         Panel.Chat -> ChatContainerContent(
             chat = chat,
             dragActive = false,
@@ -1384,6 +1688,9 @@ private fun PanelStaticContent(
             reloadNonce = 0,
             mountWebView = false,
             handleBack = false,
+            pendingPromptNonce = 0,
+            pendingPromptText = null,
+            onPromptInserted = {},
             strings = strings,
             onStateChange = {},
             onUrlChange = {},
@@ -1402,10 +1709,35 @@ private fun PanelStaticContent(
 }
 
 @Composable
-private fun BubbleContent(modifier: Modifier) {
+private fun BubbleContent(
+    pulsePrompt: Boolean,
+    modifier: Modifier
+) {
+    val pulseScale = if (pulsePrompt) {
+        val transition = rememberInfiniteTransition(label = "bubbleTutorialPulse")
+        val value by transition.animateFloat(
+            initialValue = 0.88f,
+            targetValue = 1.15f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bubblePulseScale"
+        )
+        value
+    } else {
+        1f
+    }
+
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(
-            Modifier.size(BubbleSize).then(modifier),
+            Modifier
+                .size(BubbleSize)
+                .graphicsLayer {
+                    scaleX = pulseScale
+                    scaleY = pulseScale
+                }
+                .then(modifier),
             contentAlignment = Alignment.Center
         ) {
             Akar(R.drawable.ic_akar_miniplayer, "Buka Float AI")
@@ -1417,23 +1749,109 @@ private fun BubbleContent(modifier: Modifier) {
 private fun MenuContent(
     modifier: Modifier,
     enabled: Boolean,
-    open: (Panel) -> Unit,
-    openGoogle: () -> Unit,
-    exitToMainMenu: () -> Unit
+    autoEnabled: Boolean,
+    showPinning: Boolean,
+    isDevicePinned: Boolean,
+    copyBusy: Boolean,
+    highlightedTutorialItem: FloatMenuItemId?,
+    tutorialMode: Boolean,
+    strings: AppStrings,
+    onItemPositioned: (FloatMenuItemId, LayoutCoordinates) -> Unit,
+    onSelectItem: (FloatMenuItemId) -> Unit
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
-            Modifier.size(BubbleSize, MenuHeight)
+            Modifier
+                .width(BubbleSize)
+                .verticalScroll(rememberScrollState())
                 .then(modifier)
                 .padding(vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            MenuItem("Chat", R.drawable.ic_akar_chat_bubble, enabled) { open(Panel.Chat) }
-            MenuItem("Google", R.drawable.ic_akar_search, enabled, openGoogle)
-            MenuItem("ChatGPT", R.drawable.ic_chatgpt, enabled) { open(Panel.ChatGpt) }
-            MenuItem("Auto", R.drawable.ic_settings_auto_awesome, enabled) { open(Panel.Auto) }
-            MenuItem("Kembali ke menu utama", R.drawable.ic_akar_chevron_left, enabled, exitToMainMenu)
+            MenuItem(
+                itemId = FloatMenuItemId.CHAT,
+                label = "Chat",
+                icon = R.drawable.ic_akar_chat_bubble,
+                enabled = enabled,
+                highlightedTutorialItem = highlightedTutorialItem,
+                tutorialMode = tutorialMode,
+                onPositioned = onItemPositioned
+            ) { onSelectItem(FloatMenuItemId.CHAT) }
+
+            MenuItem(
+                itemId = FloatMenuItemId.GOOGLE,
+                label = "Google",
+                icon = R.drawable.ic_akar_search,
+                enabled = enabled,
+                highlightedTutorialItem = highlightedTutorialItem,
+                tutorialMode = tutorialMode,
+                onPositioned = onItemPositioned
+            ) { onSelectItem(FloatMenuItemId.GOOGLE) }
+
+            MenuItem(
+                itemId = FloatMenuItemId.CHATGPT,
+                label = "ChatGPT",
+                icon = R.drawable.ic_chatgpt,
+                enabled = enabled,
+                highlightedTutorialItem = highlightedTutorialItem,
+                tutorialMode = tutorialMode,
+                onPositioned = onItemPositioned
+            ) { onSelectItem(FloatMenuItemId.CHATGPT) }
+
+            if (autoEnabled) {
+                MenuItem(
+                    itemId = FloatMenuItemId.AUTO,
+                    label = "Auto",
+                    icon = R.drawable.ic_settings_auto_awesome,
+                    enabled = enabled,
+                    highlightedTutorialItem = highlightedTutorialItem,
+                    tutorialMode = tutorialMode,
+                    onPositioned = onItemPositioned
+                ) { onSelectItem(FloatMenuItemId.AUTO) }
+            }
+
+            MenuItem(
+                itemId = FloatMenuItemId.COPY,
+                label = strings.overlayCopyPageAction,
+                icon = R.drawable.ic_akar_copy,
+                enabled = enabled && !copyBusy,
+                highlightedTutorialItem = highlightedTutorialItem,
+                tutorialMode = tutorialMode,
+                onPositioned = onItemPositioned
+            ) { onSelectItem(FloatMenuItemId.COPY) }
+
+            if (showPinning) {
+                MenuItem(
+                    itemId = FloatMenuItemId.PINNING,
+                    label = strings.overlayPinningAction,
+                    icon = if (isDevicePinned) R.drawable.ic_akar_pin_off else R.drawable.ic_akar_pin,
+                    enabled = enabled,
+                    highlightedTutorialItem = highlightedTutorialItem,
+                    tutorialMode = tutorialMode,
+                    onPositioned = onItemPositioned
+                ) { onSelectItem(FloatMenuItemId.PINNING) }
+            }
+
+            MenuItem(
+                itemId = FloatMenuItemId.EXIT,
+                label = "Kembali ke menu utama",
+                icon = R.drawable.ic_akar_chevron_left,
+                enabled = enabled,
+                highlightedTutorialItem = highlightedTutorialItem,
+                tutorialMode = tutorialMode,
+                onPositioned = onItemPositioned
+            ) { onSelectItem(FloatMenuItemId.EXIT) }
+
+            MenuItem(
+                itemId = FloatMenuItemId.CLOSE_FLOAT,
+                label = strings.overlayCloseFloatAction,
+                icon = R.drawable.ic_akar_cross,
+                enabled = enabled,
+                highlightedTutorialItem = highlightedTutorialItem,
+                tutorialMode = tutorialMode,
+                onPositioned = onItemPositioned
+            ) { onSelectItem(FloatMenuItemId.CLOSE_FLOAT) }
         }
     }
 }
@@ -1490,17 +1908,49 @@ private fun AutoContainerContent(
 }
 
 @Composable
-private fun MenuItem(label: String, icon: Int, enabled: Boolean, onClick: () -> Unit) {
-    val interaction = if (enabled) {
+private fun MenuItem(
+    itemId: FloatMenuItemId,
+    label: String,
+    icon: Int,
+    enabled: Boolean,
+    highlightedTutorialItem: FloatMenuItemId?,
+    tutorialMode: Boolean,
+    onPositioned: (FloatMenuItemId, LayoutCoordinates) -> Unit,
+    onClick: () -> Unit
+) {
+    val colors = LocalBimaColors.current
+    val isHighlighted = highlightedTutorialItem == itemId
+    val itemAlpha = when {
+        highlightedTutorialItem == null -> 1f
+        isHighlighted -> 1f
+        else -> 0.36f
+    }
+    val allowClick = enabled && (!tutorialMode || isHighlighted)
+    val interaction = if (allowClick) {
         Modifier.clickable(role = Role.Button, onClick = onClick)
     } else {
         Modifier
     }
+    val ringModifier = if (isHighlighted) {
+        Modifier
+            .background(colors.primary.copy(alpha = 0.12f))
+            .border(1.5.dp, colors.primary, BimaShape.Medium)
+    } else {
+        Modifier
+    }
+    val tint = if (isHighlighted) colors.primary else colors.textPrimary
+
     Box(
-        Modifier.size(MenuRow).clip(BimaShape.Medium).then(interaction),
+        Modifier
+            .size(MenuRow)
+            .onGloballyPositioned { coords -> onPositioned(itemId, coords) }
+            .graphicsLayer { alpha = itemAlpha }
+            .clip(BimaShape.Medium)
+            .then(ringModifier)
+            .then(interaction),
         contentAlignment = Alignment.Center
     ) {
-        Akar(icon, label, size = 26.dp)
+        Akar(icon, label, tint = tint, size = 26.dp)
     }
 }
 
@@ -1625,6 +2075,9 @@ private fun ChatGptContent(
     reloadNonce: Int,
     mountWebView: Boolean,
     handleBack: Boolean,
+    pendingPromptNonce: Int,
+    pendingPromptText: String?,
+    onPromptInserted: (Int) -> Unit,
     strings: AppStrings,
     onStateChange: (ChatGptPage) -> Unit,
     onUrlChange: (String) -> Unit,
@@ -1637,6 +2090,9 @@ private fun ChatGptContent(
                 reloadNonce = reloadNonce,
                 handleBack = handleBack,
                 errorText = strings.overlayChatGptLoadError,
+                pendingPromptNonce = pendingPromptNonce,
+                pendingPromptText = pendingPromptText,
+                onPromptInserted = onPromptInserted,
                 onStateChange = onStateChange,
                 onUrlChange = onUrlChange,
                 modifier = Modifier.fillMaxSize()
@@ -1720,67 +2176,6 @@ private fun BoxScope.WebToolErrorBanner(
                 Text(message, color = colors.error, style = MaterialTheme.typography.bodyMedium)
                 Action(retryLabel, retryIcon, filled = true, onClick = onRetry)
             }
-        }
-    }
-}
-
-@Composable
-private fun BubbleDismissTarget(
-    visible: Boolean,
-    hovered: Boolean
-) {
-    val colors = LocalBimaColors.current
-    val appear by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = BimaMotion.fastTween(),
-        label = "dismissTargetAppear"
-    )
-    val hoverScale by animateFloatAsState(
-        targetValue = if (hovered) 1.18f else 1f,
-        animationSpec = BimaMotion.fastTween(),
-        label = "dismissTargetHoverScale"
-    )
-    val bgColor by animateColorAsState(
-        targetValue = if (hovered) colors.error else colors.surfaceElevated,
-        animationSpec = BimaMotion.fastTween(),
-        label = "dismissTargetBg"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (hovered) colors.error else colors.borderPrimary,
-        animationSpec = BimaMotion.fastTween(),
-        label = "dismissTargetBorder"
-    )
-    val iconTint by animateColorAsState(
-        targetValue = if (hovered) colors.onPrimary else colors.textPrimary,
-        animationSpec = BimaMotion.fastTween(),
-        label = "dismissTargetIcon"
-    )
-
-    Box(
-        modifier = Modifier.size(88.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(60.dp)
-                .graphicsLayer {
-                    val scale = (0.65f + 0.35f * appear) * hoverScale
-                    alpha = appear
-                    scaleX = scale
-                    scaleY = scale
-                    translationY = (1f - appear) * 28f
-                }
-                .clip(CircleShape)
-                .background(bgColor)
-                .border(1.5.dp, borderColor, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Akar(
-                icon = R.drawable.ic_akar_cross,
-                label = "Tutup Float AI",
-                tint = iconTint,
-                size = 22.dp
-            )
         }
     }
 }

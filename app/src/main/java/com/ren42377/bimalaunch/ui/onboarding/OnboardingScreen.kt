@@ -16,9 +16,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -61,19 +64,24 @@ import kotlinx.coroutines.launch
 
 enum class OnboardingStep(val index: Int) {
     NOTIFICATIONS(0),
-    INSTALL_PACKAGES(1)
+    INSTALL_PACKAGES(1),
+    AI_PROVIDERS(2)
 }
 
 /**
  * Multi-step initial setup flow requesting notification permission first,
- * then unknown-app installation permission, with animated icons and staggered text transitions.
+ * unknown-app installation permission second, and optional AI provider setup third,
+ * with animated icons and staggered text transitions.
  */
 @Composable
 fun OnboardingScreen(
     step: OnboardingStep,
     strings: AppStrings,
+    connectedExtraProviderCount: Int,
     onAllowNotificationsClick: () -> Unit,
     onAllowInstallClick: () -> Unit,
+    onConfigureAiProvidersClick: () -> Unit,
+    onCompleteOnboardingClick: () -> Unit,
     onSkipStepClick: () -> Unit,
     onBackToPreviousStep: () -> Unit,
     modifier: Modifier = Modifier
@@ -81,7 +89,7 @@ fun OnboardingScreen(
     val colors = BimaTheme.colors
     val targetProgress = (step.index + 1) / OnboardingStep.entries.size.toFloat()
 
-    BackHandler(enabled = step == OnboardingStep.INSTALL_PACKAGES) {
+    BackHandler(enabled = step != OnboardingStep.NOTIFICATIONS) {
         onBackToPreviousStep()
     }
 
@@ -117,18 +125,58 @@ fun OnboardingScreen(
             val title = when (currentStep) {
                 OnboardingStep.NOTIFICATIONS -> strings.onboardingTitle
                 OnboardingStep.INSTALL_PACKAGES -> strings.onboardingInstallTitle
+                OnboardingStep.AI_PROVIDERS -> strings.onboardingAiTitle
             }
             val description = when (currentStep) {
                 OnboardingStep.NOTIFICATIONS -> strings.onboardingDescription
                 OnboardingStep.INSTALL_PACKAGES -> strings.onboardingInstallDescription
+                OnboardingStep.AI_PROVIDERS -> strings.onboardingAiDescription
+            }
+            val helperNote = if (currentStep == OnboardingStep.AI_PROVIDERS) {
+                strings.onboardingAiDefaultNote
+            } else {
+                null
+            }
+            val connectedLabel = if (
+                currentStep == OnboardingStep.AI_PROVIDERS && connectedExtraProviderCount > 0
+            ) {
+                String.format(strings.onboardingAiConnectedCount, connectedExtraProviderCount)
+            } else {
+                null
             }
             val primaryButtonLabel = when (currentStep) {
                 OnboardingStep.NOTIFICATIONS -> strings.onboardingAllowButton
                 OnboardingStep.INSTALL_PACKAGES -> strings.onboardingInstallAllowButton
+                OnboardingStep.AI_PROVIDERS -> if (connectedExtraProviderCount > 0) {
+                    strings.onboardingAiContinueButton
+                } else {
+                    strings.onboardingAiAddButton
+                }
+            }
+            val secondaryButtonLabel = when (currentStep) {
+                OnboardingStep.AI_PROVIDERS -> if (connectedExtraProviderCount > 0) {
+                    strings.onboardingAiAddAnotherButton
+                } else {
+                    strings.onboardingLaterButton
+                }
+                else -> strings.onboardingLaterButton
             }
             val onPrimaryClick = when (currentStep) {
                 OnboardingStep.NOTIFICATIONS -> onAllowNotificationsClick
                 OnboardingStep.INSTALL_PACKAGES -> onAllowInstallClick
+                OnboardingStep.AI_PROVIDERS -> if (connectedExtraProviderCount > 0) {
+                    onCompleteOnboardingClick
+                } else {
+                    onConfigureAiProvidersClick
+                }
+            }
+            val onSecondaryClick = when (currentStep) {
+                OnboardingStep.AI_PROVIDERS -> if (connectedExtraProviderCount > 0) {
+                    onConfigureAiProvidersClick
+                } else {
+                    onSkipStepClick
+                }
+                else -> onSkipStepClick
             }
 
             OnboardingStepBody(
@@ -136,10 +184,12 @@ fun OnboardingScreen(
                 eyebrow = strings.onboardingEyebrow,
                 title = title,
                 description = description,
+                helperNote = helperNote,
+                connectedStatusLabel = connectedLabel,
                 primaryButtonLabel = primaryButtonLabel,
-                secondaryButtonLabel = strings.onboardingLaterButton,
+                secondaryButtonLabel = secondaryButtonLabel,
                 onPrimaryClick = onPrimaryClick,
-                onSecondaryClick = onSkipStepClick
+                onSecondaryClick = onSecondaryClick
             )
         }
     }
@@ -151,6 +201,8 @@ private fun OnboardingStepBody(
     eyebrow: String,
     title: String,
     description: String,
+    helperNote: String?,
+    connectedStatusLabel: String?,
     primaryButtonLabel: String,
     secondaryButtonLabel: String,
     onPrimaryClick: () -> Unit,
@@ -211,6 +263,7 @@ private fun OnboardingStepBody(
             when (step) {
                 OnboardingStep.NOTIFICATIONS -> AnimatedBellIcon()
                 OnboardingStep.INSTALL_PACKAGES -> AnimatedDownloadIcon()
+                OnboardingStep.AI_PROVIDERS -> AnimatedAiIcon()
             }
         }
 
@@ -256,6 +309,49 @@ private fun OnboardingStepBody(
                     translationY = slideOffsetPx * (1f - descAnim.value)
                 }
             )
+
+            if (!helperNote.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = helperNote,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textDisabled,
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = descAnim.value
+                        translationY = slideOffsetPx * (1f - descAnim.value)
+                    }
+                )
+            }
+
+            if (!connectedStatusLabel.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            alpha = descAnim.value
+                            translationY = slideOffsetPx * (1f - descAnim.value)
+                        }
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.surfaceCard)
+                        .border(1.dp, colors.borderSubtle, RoundedCornerShape(50))
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_akar_circle_check),
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = connectedStatusLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.textPrimary
+                    )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(36.dp))
@@ -380,6 +476,47 @@ private fun AnimatedDownloadIcon() {
 }
 
 /**
+ * Gently pulses and rocks the AI spark icon for the provider setup onboarding step.
+ */
+@Composable
+private fun AnimatedAiIcon() {
+    val colors = BimaTheme.colors
+    val infiniteTransition = rememberInfiniteTransition(label = "aiOnboardingPulse")
+
+    val scale by infiniteTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "aiScale"
+    )
+    val rotation by infiniteTransition.animateFloat(
+        initialValue = -6f,
+        targetValue = 6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "aiRotation"
+    )
+
+    Icon(
+        painter = painterResource(id = R.drawable.ic_settings_auto_awesome),
+        contentDescription = null,
+        tint = colors.primary,
+        modifier = Modifier
+            .size(36.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                rotationZ = rotation
+            }
+    )
+}
+
+/**
  * Segmented linear step indicator matching the reference style: rounded active bar,
  * gap, muted remaining track, and an end-stop dot that smoothly merges as progress completes.
  */
@@ -393,7 +530,7 @@ private fun OnboardingProgressBar(
     val animatedProgress = remember { Animatable(0.06f) }
 
     LaunchedEffect(target) {
-        if (target > 0.6f) {
+        if (target > 0.4f) {
             // Brief settle delay so the bar expansion remains clearly visible after dialog dismissal.
             delay(100)
         }

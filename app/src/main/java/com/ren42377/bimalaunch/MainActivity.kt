@@ -215,11 +215,11 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.StartActivityForResult()
             ) {
                 if (packageManager.canRequestPackageInstalls()) {
-                    viewModel.completeOnboarding()
+                    onboardingStepIndex = OnboardingStep.AI_PROVIDERS.index
                 } else {
                     Toast.makeText(
                         this@MainActivity,
-                        strings.onboardingInstallDeniedHint,
+                        currentStrings.onboardingInstallDeniedHint,
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -231,8 +231,8 @@ class MainActivity : ComponentActivity() {
             ) {
                 val rootStage = when {
                     !uiState.isLoaded -> RootStage.LOADING
-                    !uiState.hasCompletedOnboarding -> RootStage.ONBOARDING
                     editorTarget != null -> RootStage.PROVIDER_EDITOR
+                    !uiState.hasCompletedOnboarding -> RootStage.ONBOARDING
                     else -> RootStage.MAIN
                 }
 
@@ -262,10 +262,16 @@ class MainActivity : ComponentActivity() {
                             RootStage.ONBOARDING -> {
                             val currentStep = OnboardingStep.entries
                                 .getOrElse(onboardingStepIndex) { OnboardingStep.NOTIFICATIONS }
+                            val connectedExtraProviderCount = remember(chatState.providers) {
+                                chatState.providers.count {
+                                    it.protocol != Protocol.OpenCode && chatController.hasCredentials(it)
+                                }
+                            }
 
                             OnboardingScreen(
                                 step = currentStep,
                                 strings = strings,
+                                connectedExtraProviderCount = connectedExtraProviderCount,
                                 onAllowNotificationsClick = {
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                         notificationPermissionLauncher.launch(
@@ -277,7 +283,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onAllowInstallClick = {
                                     if (packageManager.canRequestPackageInstalls()) {
-                                        viewModel.completeOnboarding()
+                                        onboardingStepIndex = OnboardingStep.AI_PROVIDERS.index
                                     } else {
                                         val intent = Intent(
                                             Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -294,15 +300,30 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 },
+                                onConfigureAiProvidersClick = {
+                                    showProtocolChooser = true
+                                },
+                                onCompleteOnboardingClick = {
+                                    viewModel.completeOnboarding()
+                                },
                                 onSkipStepClick = {
-                                    if (currentStep == OnboardingStep.NOTIFICATIONS) {
-                                        onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
-                                    } else {
-                                        viewModel.completeOnboarding()
+                                    when (currentStep) {
+                                        OnboardingStep.NOTIFICATIONS -> {
+                                            onboardingStepIndex = OnboardingStep.INSTALL_PACKAGES.index
+                                        }
+                                        OnboardingStep.INSTALL_PACKAGES -> {
+                                            onboardingStepIndex = OnboardingStep.AI_PROVIDERS.index
+                                        }
+                                        OnboardingStep.AI_PROVIDERS -> {
+                                            viewModel.completeOnboarding()
+                                        }
                                     }
                                 },
                                 onBackToPreviousStep = {
-                                    onboardingStepIndex = OnboardingStep.NOTIFICATIONS.index
+                                    onboardingStepIndex = when (currentStep) {
+                                        OnboardingStep.AI_PROVIDERS -> OnboardingStep.INSTALL_PACKAGES.index
+                                        else -> OnboardingStep.NOTIFICATIONS.index
+                                    }
                                 }
                             )
                         }
