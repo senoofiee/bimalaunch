@@ -17,10 +17,11 @@ import androidx.core.view.WindowInsetsControllerCompat
  * Two modes depending on the Safe Mode setting:
  * - Safe Mode off (spoofing): [isPinned] strictly tracks the exam website's own
  *   startPinningApp()/stopPinningApp() requests and is what isAppPinned() reports.
- *   Meanwhile real Android LockTask starts automatically on entering the exam and can
- *   be toggled from the Float menu via [isDevicePinned]. Fullscreen follows [isPinned]
- *   so releasing device pinning while the website considers the app pinned keeps/enters
- *   immersive fullscreen.
+ *   Entering the WebView does NOT auto-pin; real Android LockTask engages only when the
+ *   website requests pinning (or when toggled locally in Float), while local unpinning
+ *   leaves [isPinned] unchanged and keeps/enters fullscreen. When the website later calls
+ *   stopPinningApp() (such as on logout), real LockTask is released automatically if active.
+ *   Meanwhile [isDevicePinned] always mirrors Android's real lockTaskModeState for the Float icon.
  * - Safe Mode on (honest): pinning and status follow the real lock task state without
  *   any Float override icon.
  */
@@ -48,13 +49,10 @@ object ExamPinningState {
         private set
 
     @Volatile
-    private var initialPinDispatched = false
-
-    @Volatile
     private var userManuallyUnpinned = false
 
     @Volatile
-    private var lastPinAttemptUptimeMs = 0L
+    private var pendingPinUptimeMs = 0L
 
     /**
      * Applies or clears immersive fullscreen according to [pinned]. Safe to call
@@ -82,57 +80,39 @@ object ExamPinningState {
         isPinned = false
         isRealPinningRequested = false
         isDevicePinned = false
-        initialPinDispatched = false
         userManuallyUnpinned = false
-        lastPinAttemptUptimeMs = 0L
-    }
-
-    /**
-     * Automatically engages Android screen pinning on session start when Safe Mode is off
-     * without marking [isPinned] true before the website calls startPinningApp().
-     */
-    fun startInitialPinning(activity: ComponentActivity, safeMode: Boolean) {
-        if (safeMode || initialPinDispatched) return
-        initialPinDispatched = true
-        lastPinAttemptUptimeMs = SystemClock.uptimeMillis()
-        activity.runOnUiThread {
-            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-            runCatching {
-                activity.startLockTask()
-            }
-            isDevicePinned = true
-            applyImmersiveMode(activity)
-        }
+        pendingPinUptimeMs = 0L
     }
 
     /**
      * Toggles real Android screen pinning from the Float menu (only active when Safe Mode is off)
      * without changing what [WebAppInterface.isAppPinned] reports to the website.
      *
-     * @return true if pinning is now active, false if pinning was turned off.
+     * @return true if pinning was requested/active, false if pinning was turned off.
      */
     fun toggleDevicePinning(activity: ComponentActivity, safeMode: Boolean): Boolean {
         if (safeMode) return isLockTaskActive(activity)
         val currentlyPinned = isLockTaskActive(activity) || isDevicePinned
         return if (currentlyPinned) {
             userManuallyUnpinned = true
-            isDevicePinned = false
+            pendingPinUptimeMs = 0L
             activity.runOnUiThread {
                 runCatching {
                     activity.stopLockTask()
                 }
+                isDevicePinned = isLockTaskActive(activity)
                 // Enter/keep fullscreen when releasing device pinning if website pin status is true.
                 applyImmersiveMode(activity, pinned = isPinned)
             }
             false
         } else {
             userManuallyUnpinned = false
-            isDevicePinned = true
-            lastPinAttemptUptimeMs = SystemClock.uptimeMillis()
+            pendingPinUptimeMs = SystemClock.uptimeMillis()
             activity.runOnUiThread {
                 runCatching {
                     activity.startLockTask()
                 }
+                isDevicePinned = isLockTaskActive(activity)
                 applyImmersiveMode(activity, pinned = isPinned)
             }
             true
@@ -140,15 +120,20 @@ object ExamPinningState {
     }
 
     /**
-     * Synchronizes [isDevicePinned] with Android's live LockTask state when window focus settles.
+     * Synchronizes [isDevicePinned] strictly with Android's live LockTask state.
      */
     fun syncDevicePinState(activity: ComponentActivity, safeMode: Boolean) {
         if (safeMode) return
-        if (!initialPinDispatched) return
         val active = isLockTaskActive(activity)
         if (active) {
+            pendingPinUptimeMs = 0L
             isDevicePinned = true
-        } else if (SystemClock.uptimeMillis() - lastPinAttemptUptimeMs > 1_500L) {
+            return
+        }
+        val withinShortTransition = pendingPinUptimeMs > 0L &&
+            (SystemClock.uptimeMillis() - pendingPinUptimeMs) < 700L &&
+            !activity.hasWindowFocus()
+        if (!withinShortTransition) {
             isDevicePinned = false
         }
     }
@@ -163,6 +148,8 @@ object ExamPinningState {
 
     /**
      * Handles the portal's startPinningApp() request.
+     * When Safe Mode is off, engages real Android screen pinning only once the website
+     * actively requests pinning (unless the user already unpinned locally).
      */
     fun pin(activity: ComponentActivity, safeMode: Boolean) {
         if (safeMode) {
@@ -175,8 +162,11 @@ object ExamPinningState {
             isPinned = true
             activity.runOnUiThread {
                 if (!userManuallyUnpinned && !isLockTaskActive(activity)) {
+                    pendingPinUptimeMs = SystemClock.uptimeMillis()
                     runCatching { activity.startLockTask() }
-                    isDevicePinned = true
+                    isDevicePinned = isLockTaskActive(activity)
+                } else {
+                    isDevicePinned = isLockTaskActive(activity)
                 }
                 applyImmersiveMode(activity, pinned = true)
             }
@@ -184,7 +174,8 @@ object ExamPinningState {
     }
 
     /**
-     * Handles the portal's stopPinningApp() request.
+     * Handles the portal's stopPinningApp() request (for example when logging out of the exam).
+     * Automatically releases any active real Android screen pinning and clears fullscreen.
      */
     fun unpin(activity: ComponentActivity, safeMode: Boolean) {
         if (safeMode) {
@@ -195,11 +186,13 @@ object ExamPinningState {
             }
         } else {
             isPinned = false
+            userManuallyUnpinned = false
+            pendingPinUptimeMs = 0L
             activity.runOnUiThread {
                 if (isLockTaskActive(activity)) {
                     runCatching { activity.stopLockTask() }
                 }
-                isDevicePinned = false
+                isDevicePinned = isLockTaskActive(activity)
                 applyImmersiveMode(activity, pinned = false)
             }
         }
@@ -212,6 +205,8 @@ object ExamPinningState {
         isPinned = false
         isRealPinningRequested = false
         isDevicePinned = false
+        userManuallyUnpinned = false
+        pendingPinUptimeMs = 0L
         activity.runOnUiThread {
             runCatching { activity.stopLockTask() }
             applyImmersiveMode(activity, pinned = false)

@@ -64,8 +64,9 @@ internal fun computeStageBounds(start: IntBounds, destination: IntBounds): IntBo
 )
 
 internal fun computeFloatMenuHeightDp(autoEnabled: Boolean, showPinning: Boolean): Float {
-    val visibleItems = 6 + (if (autoEnabled) 1 else 0) + (if (showPinning) 1 else 0)
-    return 12f + visibleItems * 48f + (visibleItems - 1) * 4f
+    val totalItems = 6 + (if (autoEnabled) 1 else 0) + (if (showPinning) 1 else 0)
+    val visibleRows = minOf(4, totalItems)
+    return 12f + visibleRows * 48f + (visibleRows - 1) * 4f
 }
 
 internal data class MorphVisualFrame(

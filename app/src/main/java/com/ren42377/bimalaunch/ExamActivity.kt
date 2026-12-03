@@ -2,7 +2,9 @@ package com.ren42377.bimalaunch
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.widget.Toast
@@ -119,13 +121,7 @@ class ExamActivity : ComponentActivity() {
             }
         }
 
-        if (!safeMode && savedInstanceState == null) {
-            window.decorView.post {
-                if (!isFinishing && !isDestroyed) {
-                    ExamPinningState.startInitialPinning(this, safeMode)
-                }
-            }
-        }
+        lowerAllDeviceAudioStreams()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -150,6 +146,14 @@ class ExamActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onResume() {
+        super.onResume()
+        lowerAllDeviceAudioStreams()
+        if (!currentSafeMode) {
+            ExamPinningState.syncDevicePinState(this, currentSafeMode)
+        }
+    }
+
     override fun onPause() {
         consumeNextVolumeUpRelease = false
         super.onPause()
@@ -169,8 +173,44 @@ class ExamActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         // Sync live pinning status and re-apply immersive fullscreen whenever window focus settles.
         if (hasFocus) {
-            ExamPinningState.syncDevicePinState(this, currentSafeMode)
+            if (!currentSafeMode) {
+                ExamPinningState.syncDevicePinState(this, currentSafeMode)
+            }
             ExamPinningState.applyImmersiveMode(this)
+        }
+    }
+
+    private fun lowerAllDeviceAudioStreams() {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val streams = buildList {
+            add(AudioManager.STREAM_MUSIC)
+            add(AudioManager.STREAM_RING)
+            add(AudioManager.STREAM_NOTIFICATION)
+            add(AudioManager.STREAM_ALARM)
+            add(AudioManager.STREAM_SYSTEM)
+            add(AudioManager.STREAM_VOICE_CALL)
+            add(AudioManager.STREAM_DTMF)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                add(AudioManager.STREAM_ACCESSIBILITY)
+            }
+        }
+        for (stream in streams) {
+            val minVolume = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                runCatching { audioManager.getStreamMinVolume(stream) }.getOrDefault(0).coerceAtLeast(0)
+            } else {
+                0
+            }
+            val loweredToMin = runCatching {
+                audioManager.setStreamVolume(stream, minVolume, 0)
+                true
+            }.getOrDefault(false)
+            if (!loweredToMin && minVolume == 0) {
+                // Streams protected by Do Not Disturb allow volume 1 without special policy permission.
+                runCatching { audioManager.setStreamVolume(stream, 1, 0) }
+            }
+            runCatching {
+                audioManager.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0)
+            }
         }
     }
 

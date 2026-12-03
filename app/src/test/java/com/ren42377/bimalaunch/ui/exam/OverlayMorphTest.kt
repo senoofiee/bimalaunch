@@ -145,11 +145,11 @@ class OverlayMorphTest {
     }
 
     @Test
-    fun menuHeightAdaptsToAutoAndPinningVisibility() {
-        assertEquals(320f, computeFloatMenuHeightDp(autoEnabled = false, showPinning = false), 0f)
-        assertEquals(372f, computeFloatMenuHeightDp(autoEnabled = true, showPinning = false), 0f)
-        assertEquals(372f, computeFloatMenuHeightDp(autoEnabled = false, showPinning = true), 0f)
-        assertEquals(424f, computeFloatMenuHeightDp(autoEnabled = true, showPinning = true), 0f)
+    fun menuHeightShowsFourRowsScrollablyAcrossAllConfigurations() {
+        assertEquals(216f, computeFloatMenuHeightDp(autoEnabled = false, showPinning = false), 0f)
+        assertEquals(216f, computeFloatMenuHeightDp(autoEnabled = true, showPinning = false), 0f)
+        assertEquals(216f, computeFloatMenuHeightDp(autoEnabled = false, showPinning = true), 0f)
+        assertEquals(216f, computeFloatMenuHeightDp(autoEnabled = true, showPinning = true), 0f)
     }
 
     @Test

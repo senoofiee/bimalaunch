@@ -2,8 +2,11 @@ package com.ren42377.bimalaunch.ui.exam
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -34,6 +37,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -75,6 +79,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -110,6 +116,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -288,6 +295,11 @@ class InWebViewFloatOverlayState(
                     showPanel(Panel.Menu)
                 }
                 tutorialStage = FloatTutorialStage.MenuItemExplain(index)
+            }
+            FloatTutorialStage.FinalVolumeUpReminder -> {
+                chat.setFloatTutorialCompleted(true)
+                tutorialStage = FloatTutorialStage.None
+                summonFreshDefault()
             }
             FloatTutorialStage.None -> summonFreshDefault()
         }
@@ -552,19 +564,22 @@ class InWebViewFloatOverlayState(
                 togglePinning()
                 advanceTutorialMenuIndex(current.index)
             }
-            FloatMenuItemId.EXIT, FloatMenuItemId.CLOSE_FLOAT -> {
+            FloatMenuItemId.EXIT -> {
                 advanceTutorialMenuIndex(current.index)
+            }
+            FloatMenuItemId.CLOSE_FLOAT -> {
+                enterFinalVolumeUpTutorial()
             }
         }
     }
 
     internal fun advanceTutorialMenuIndex(completedIndex: Int) {
         val queue = buildFloatTutorialQueue(autoEnabled = autoEnabled, safeMode = safeModeEnabled)
-        val next = completedIndex + 1
-        if (next >= queue.size) {
-            completeFloatTutorial()
+        val completedItem = queue.getOrNull(completedIndex)
+        if (completedItem == FloatMenuItemId.CLOSE_FLOAT || completedIndex + 1 >= queue.size) {
+            enterFinalVolumeUpTutorial()
         } else {
-            tutorialStage = FloatTutorialStage.MenuItemExplain(next)
+            tutorialStage = FloatTutorialStage.MenuItemExplain(completedIndex + 1)
         }
     }
 
@@ -581,18 +596,46 @@ class InWebViewFloatOverlayState(
         val queue = buildFloatTutorialQueue(autoEnabled = autoEnabled, safeMode = safeModeEnabled)
         val next = current.index + 1
         if (next >= queue.size) {
-            completeFloatTutorial()
+            enterFinalVolumeUpTutorial()
         } else {
             tutorialStage = FloatTutorialStage.MenuItemExplain(next)
             showPanel(Panel.Menu)
         }
     }
 
-    private fun completeFloatTutorial() {
-        chat.setFloatTutorialCompleted(true)
-        tutorialStage = FloatTutorialStage.None
+    private fun enterFinalVolumeUpTutorial() {
+        if (tutorialStage == FloatTutorialStage.FinalVolumeUpReminder || dismissJob?.isActive == true) return
+        if (!visible) {
+            tutorialStage = FloatTutorialStage.FinalVolumeUpReminder
+            return
+        }
+        idleTuckJob?.cancel()
+        motionJob?.cancel()
+        captureJob?.cancel()
+        chatGptExtractJob?.cancel()
+        copyPageJob?.cancel()
+        isCapturingGoogle = false
+        copyInProgress = false
+        activeMorph = null
+        dragging = false
+        resizing = false
         resumePanelOnBubbleTap = null
-        showPanel(Panel.Bubble, tucked = false)
+        dismissJob?.cancel()
+        dismissJob = scope.launch {
+            revealAlpha.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = FAST_HIDE_MS, easing = FloatlyMotion.curve)
+            )
+            visible = false
+            panel = Panel.Bubble
+            bubbleTucked = false
+            google = GooglePage.Idle
+            chatGpt = ChatGptPage.Loading
+            chatGptUrl = CHATGPT_HOME
+            chatGptPromptText = null
+            revealAlpha.snapTo(1f)
+            tutorialStage = FloatTutorialStage.FinalVolumeUpReminder
+        }
     }
 
     internal fun handleChatBack(): Boolean {
@@ -876,7 +919,7 @@ class InWebViewFloatOverlayState(
 
     internal fun startDrag(stagePointer: Offset) {
         if (!visible || capturingHidden || isCapturingGoogle || activeMorph != null || isTutorialActive) return
-        if (panel !in setOf(Panel.Bubble, Panel.Menu, Panel.Chat, Panel.Auto)) return
+        if (panel !in setOf(Panel.Bubble, Panel.Chat, Panel.Auto)) return
         idleTuckJob?.cancel()
         motionJob?.cancel()
         if (panel == Panel.Bubble) {
@@ -897,7 +940,7 @@ class InWebViewFloatOverlayState(
 
     internal fun dragTo(stagePointer: Offset) {
         if (!visible || capturingHidden || isCapturingGoogle || activeMorph != null || isTutorialActive) return
-        if (panel !in setOf(Panel.Bubble, Panel.Menu, Panel.Chat, Panel.Auto)) return
+        if (panel !in setOf(Panel.Bubble, Panel.Chat, Panel.Auto)) return
         if (!dragging) {
             startDrag(stagePointer)
             return
@@ -927,7 +970,7 @@ class InWebViewFloatOverlayState(
 
     internal fun finishDrag() {
         dragging = false
-        if (!visible || panel !in setOf(Panel.Bubble, Panel.Menu, Panel.Chat, Panel.Auto) || activeMorph != null) {
+        if (!visible || panel !in setOf(Panel.Bubble, Panel.Chat, Panel.Auto) || activeMorph != null) {
             return
         }
         val safe = safeBounds()
@@ -1180,6 +1223,8 @@ fun InWebViewFloatOverlay(
     // Force light theme strictly inside Float AI without mutating system bar icon appearance.
     BimaLaunchTheme(darkTheme = false, updateSystemBars = false) {
         val context = LocalContext.current
+        val hostActivity = remember(context) { context.findComponentActivity() }
+        val coroutineScope = rememberCoroutineScope()
         val density = LocalDensity.current
         val focusManager = LocalFocusManager.current
         val keyboardController = LocalSoftwareKeyboardController.current
@@ -1189,6 +1234,14 @@ fun InWebViewFloatOverlay(
         val autoAvailable = remember(chatState) { state.auto.isAutoEnabled() }
         LaunchedEffect(safeMode, autoAvailable) {
             state.updateRuntimeConfig(safeMode = safeMode, autoAvailable = autoAvailable)
+        }
+        LaunchedEffect(state.visible, state.panel, safeMode, hostActivity) {
+            if (!safeMode && hostActivity != null && state.visible && state.panel == Panel.Menu) {
+                while (isActive) {
+                    ExamPinningState.syncDevicePinState(hostActivity, safeMode)
+                    delay(250L)
+                }
+            }
         }
 
         val currentCapture by rememberUpdatedState(captureWebViewBitmap)
@@ -1231,9 +1284,12 @@ fun InWebViewFloatOverlay(
                 state.updateLayoutMetrics(IntSize(widthPx, heightPx), imeBottomPx, density)
             }
 
+            val showRecoveryTutorial = state.tutorialStage == FloatTutorialStage.FinalVolumeUpReminder
+            val showVolumeUpTutorial = state.tutorialStage == FloatTutorialStage.WaitingVolumeUp || showRecoveryTutorial
             VolumeUpTutorialDialog(
-                visible = state.tutorialStage == FloatTutorialStage.WaitingVolumeUp,
-                strings = strings
+                visible = showVolumeUpTutorial,
+                title = if (showRecoveryTutorial) strings.tutorialRecoveryTitle else strings.tutorialVolUpTitle,
+                body = if (showRecoveryTutorial) strings.tutorialRecoveryBody else strings.tutorialVolUpBody
             )
 
             if (!state.visible || state.stageSize.width <= 0 || state.stageSize.height <= 0) {
@@ -1368,12 +1424,20 @@ fun InWebViewFloatOverlay(
                     )
                 }
                 val runTogglePinning: () -> Unit = {
-                    val nowPinned = currentTogglePinning()
+                    val requestedPin = currentTogglePinning()
                     Toast.makeText(
                         context,
-                        if (nowPinned) currentPinOnToast else currentPinOffToast,
+                        if (requestedPin) currentPinOnToast else currentPinOffToast,
                         Toast.LENGTH_SHORT
                     ).show()
+                    if (hostActivity != null) {
+                        coroutineScope.launch {
+                            delay(120L)
+                            ExamPinningState.syncDevicePinState(hostActivity, safeMode)
+                            delay(350L)
+                            ExamPinningState.syncDevicePinState(hostActivity, safeMode)
+                        }
+                    }
                 }
                 val runOpenGoogle: () -> Unit = {
                     state.openGoogleLens(
@@ -1497,7 +1561,6 @@ fun InWebViewFloatOverlay(
                             }
                             Panel.Menu -> if (!state.capturingHidden) {
                                 MenuContent(
-                                    modifier = draggable,
                                     enabled = true,
                                     autoEnabled = autoAvailable,
                                     showPinning = showPinning,
@@ -1652,7 +1715,6 @@ private fun PanelStaticContent(
     when (panel) {
         Panel.Bubble -> BubbleContent(pulsePrompt = false, modifier = Modifier)
         Panel.Menu -> MenuContent(
-            modifier = Modifier,
             enabled = false,
             autoEnabled = autoEnabled,
             showPinning = showPinning,
@@ -1747,7 +1809,6 @@ private fun BubbleContent(
 
 @Composable
 private fun MenuContent(
-    modifier: Modifier,
     enabled: Boolean,
     autoEnabled: Boolean,
     showPinning: Boolean,
@@ -1759,12 +1820,40 @@ private fun MenuContent(
     onItemPositioned: (FloatMenuItemId, LayoutCoordinates) -> Unit,
     onSelectItem: (FloatMenuItemId) -> Unit
 ) {
+    val scrollState = rememberScrollState()
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
+    val itemParentMetrics = remember { mutableStateMapOf<FloatMenuItemId, Pair<Float, Float>>() }
+
+    val highlightedMetrics = highlightedTutorialItem?.let { itemParentMetrics[it] }
+    LaunchedEffect(highlightedTutorialItem, enabled, viewportHeightPx, scrollState.maxValue, highlightedMetrics) {
+        if (!enabled || highlightedTutorialItem == null) return@LaunchedEffect
+        val (itemTop, itemHeight) = highlightedMetrics ?: return@LaunchedEffect
+        if (viewportHeightPx <= 0 || scrollState.maxValue <= 0) return@LaunchedEffect
+        val targetScroll = (itemTop - (viewportHeightPx - itemHeight) * 0.5f)
+            .roundToInt()
+            .coerceIn(0, scrollState.maxValue)
+        if (kotlin.math.abs(scrollState.value - targetScroll) > 4) {
+            scrollState.animateScrollTo(
+                value = targetScroll,
+                animationSpec = tween(durationMillis = 240, easing = BimaMotion.EaseOutSnappy)
+            )
+        }
+    }
+
+    val trackPositioned: (FloatMenuItemId, LayoutCoordinates) -> Unit = { itemId, coords ->
+        if (coords.isAttached) {
+            itemParentMetrics[itemId] = coords.positionInParent().y to coords.size.height.toFloat()
+            onItemPositioned(itemId, coords)
+        }
+    }
+
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
                 .width(BubbleSize)
-                .verticalScroll(rememberScrollState())
-                .then(modifier)
+                .fillMaxHeight()
+                .onSizeChanged { viewportHeightPx = it.height }
+                .verticalScroll(scrollState)
                 .padding(vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -1776,7 +1865,7 @@ private fun MenuContent(
                 enabled = enabled,
                 highlightedTutorialItem = highlightedTutorialItem,
                 tutorialMode = tutorialMode,
-                onPositioned = onItemPositioned
+                onPositioned = trackPositioned
             ) { onSelectItem(FloatMenuItemId.CHAT) }
 
             MenuItem(
@@ -1786,7 +1875,7 @@ private fun MenuContent(
                 enabled = enabled,
                 highlightedTutorialItem = highlightedTutorialItem,
                 tutorialMode = tutorialMode,
-                onPositioned = onItemPositioned
+                onPositioned = trackPositioned
             ) { onSelectItem(FloatMenuItemId.GOOGLE) }
 
             MenuItem(
@@ -1796,7 +1885,7 @@ private fun MenuContent(
                 enabled = enabled,
                 highlightedTutorialItem = highlightedTutorialItem,
                 tutorialMode = tutorialMode,
-                onPositioned = onItemPositioned
+                onPositioned = trackPositioned
             ) { onSelectItem(FloatMenuItemId.CHATGPT) }
 
             if (autoEnabled) {
@@ -1807,7 +1896,7 @@ private fun MenuContent(
                     enabled = enabled,
                     highlightedTutorialItem = highlightedTutorialItem,
                     tutorialMode = tutorialMode,
-                    onPositioned = onItemPositioned
+                    onPositioned = trackPositioned
                 ) { onSelectItem(FloatMenuItemId.AUTO) }
             }
 
@@ -1818,7 +1907,7 @@ private fun MenuContent(
                 enabled = enabled && !copyBusy,
                 highlightedTutorialItem = highlightedTutorialItem,
                 tutorialMode = tutorialMode,
-                onPositioned = onItemPositioned
+                onPositioned = trackPositioned
             ) { onSelectItem(FloatMenuItemId.COPY) }
 
             if (showPinning) {
@@ -1829,7 +1918,7 @@ private fun MenuContent(
                     enabled = enabled,
                     highlightedTutorialItem = highlightedTutorialItem,
                     tutorialMode = tutorialMode,
-                    onPositioned = onItemPositioned
+                    onPositioned = trackPositioned
                 ) { onSelectItem(FloatMenuItemId.PINNING) }
             }
 
@@ -1840,7 +1929,7 @@ private fun MenuContent(
                 enabled = enabled,
                 highlightedTutorialItem = highlightedTutorialItem,
                 tutorialMode = tutorialMode,
-                onPositioned = onItemPositioned
+                onPositioned = trackPositioned
             ) { onSelectItem(FloatMenuItemId.EXIT) }
 
             MenuItem(
@@ -1850,7 +1939,7 @@ private fun MenuContent(
                 enabled = enabled,
                 highlightedTutorialItem = highlightedTutorialItem,
                 tutorialMode = tutorialMode,
-                onPositioned = onItemPositioned
+                onPositioned = trackPositioned
             ) { onSelectItem(FloatMenuItemId.CLOSE_FLOAT) }
         }
     }
@@ -2178,4 +2267,10 @@ private fun BoxScope.WebToolErrorBanner(
             }
         }
     }
+}
+
+private tailrec fun Context.findComponentActivity(): ComponentActivity? = when (this) {
+    is ComponentActivity -> this
+    is ContextWrapper -> baseContext.findComponentActivity()
+    else -> null
 }
