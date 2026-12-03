@@ -1,11 +1,19 @@
 package com.ren42377.bimalaunch.ui.ai
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,15 +22,21 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -278,5 +292,78 @@ fun FloatlyVisible(visible: Boolean, modifier: Modifier = Modifier, content: @Co
         exit = FloatlyMotion.exit(offset)
     ) {
         content()
+    }
+}
+
+/**
+ * Full-screen animated modal overlay with scrim fade, hardware back handling,
+ * system-bar and IME padding, and an elevated rounded card container.
+ */
+@Composable
+fun BimaModalOverlay(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    maxWidth: Dp = 460.dp,
+    horizontalPadding: Dp = 20.dp,
+    verticalPadding: Dp = 24.dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val colors = LocalBimaColors.current
+    BackHandler(enabled = visible) { onDismiss() }
+
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(tween(220, easing = BimaMotion.EaseOutSnappy)),
+        exit = fadeOut(tween(160, easing = BimaMotion.EaseOutSnappy))
+    ) {
+        val density = LocalDensity.current
+        val slidePx = with(density) { 18.dp.roundToPx() }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.42f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+                .systemBarsPadding()
+                .imePadding()
+                .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = BimaShape.Large,
+                color = colors.surfaceElevated,
+                border = BorderStroke(1.dp, colors.borderSubtle),
+                modifier = Modifier
+                    .widthIn(max = maxWidth)
+                    .fillMaxWidth()
+                    .animateEnterExit(
+                        enter = scaleIn(
+                            initialScale = 0.94f,
+                            animationSpec = tween(220, easing = BimaMotion.EaseOutSnappy)
+                        ) + slideInVertically(
+                            initialOffsetY = { slidePx },
+                            animationSpec = tween(220, easing = BimaMotion.EaseOutSnappy)
+                        ),
+                        exit = scaleOut(
+                            targetScale = 0.96f,
+                            animationSpec = tween(160, easing = BimaMotion.EaseOutSnappy)
+                        ) + slideOutVertically(
+                            targetOffsetY = { slidePx / 2 },
+                            animationSpec = tween(160, easing = BimaMotion.EaseOutSnappy)
+                        )
+                    )
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {}
+            ) {
+                Column(content = content)
+            }
+        }
     }
 }

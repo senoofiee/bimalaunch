@@ -2,8 +2,12 @@ package com.ren42377.bimalaunch.ui.ai
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -236,80 +240,87 @@ fun ChatPanel(
                             }
                         }
 
-                        if (visibleMessages.isEmpty() && !busy) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        FloatlyTransition(
+                            target = visibleMessages.isEmpty() && !busy,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) { isEmpty ->
+                            if (isEmpty) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 14.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Akar(R.drawable.ic_akar_chat_bubble, tint = colors.textSecondary, size = 24.dp)
-                                    Text(
-                                        text = "Tanya apa saja",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = colors.textPrimary,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Text(
-                                        text = if (activeModel != null) {
-                                            "Ketik pesan di bawah untuk mulai mengobrol."
-                                        } else {
-                                            "Tambahkan penyedia dan model di Pengaturan BimaLaunch untuk mulai chat."
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.textSecondary,
-                                        textAlign = TextAlign.Center
-                                    )
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Akar(R.drawable.ic_akar_chat_bubble, tint = colors.textSecondary, size = 24.dp)
+                                        Text(
+                                            text = "Tanya apa saja",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = colors.textPrimary,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Text(
+                                            text = if (activeModel != null) {
+                                                "Ketik pesan di bawah untuk mulai mengobrol."
+                                            } else {
+                                                "Tambahkan penyedia dan model di Pengaturan BimaLaunch untuk mulai chat."
+                                            },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.textSecondary,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
                                 }
-                            }
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 2.dp),
-                                state = listState,
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                val lastVisibleId = visibleMessages.lastOrNull()?.id
-                                items(visibleMessages, key = { it.id }) { item ->
-                                    MessageBubble(
-                                        message = item,
-                                        attachmentBytes = chat::attachmentBytesOrNull,
-                                        userActionsOpen = activeUserActionsId == item.id,
-                                        onToggleUserActions = {
-                                            activeUserActionsId = if (activeUserActionsId == item.id) null else item.id
-                                        },
-                                        onDismissUserActions = {
-                                            if (activeUserActionsId == item.id) activeUserActionsId = null
-                                        },
-                                        onCopy = onCopyText,
-                                        onEditUserMessage = if (!busy) chat::beginEditMessage else null,
-                                        onRegenerate = if (!busy) chat::regenerate else null,
-                                        onRetry = if (!busy && item.isError && item.id == lastVisibleId) {
-                                            { chat.retry(item.id) }
-                                        } else {
-                                            null
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 2.dp),
+                                    state = listState,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    val lastVisibleId = visibleMessages.lastOrNull()?.id
+                                    items(visibleMessages, key = { it.id }) { item ->
+                                        MessageBubble(
+                                            message = item,
+                                            attachmentBytes = chat::attachmentBytesOrNull,
+                                            userActionsOpen = activeUserActionsId == item.id,
+                                            onToggleUserActions = {
+                                                activeUserActionsId = if (activeUserActionsId == item.id) null else item.id
+                                            },
+                                            onDismissUserActions = {
+                                                if (activeUserActionsId == item.id) activeUserActionsId = null
+                                            },
+                                            onCopy = onCopyText,
+                                            onEditUserMessage = if (!busy) chat::beginEditMessage else null,
+                                            onRegenerate = if (!busy) chat::regenerate else null,
+                                            onRetry = if (!busy && item.isError && item.id == lastVisibleId) {
+                                                { chat.retry(item.id) }
+                                            } else {
+                                                null
+                                            }
+                                        )
+                                    }
+                                    if (busy) {
+                                        item(key = "streaming_live") {
+                                            StreamingAssistantBubble(segments = streamingSegments)
                                         }
-                                    )
-                                }
-                                if (busy) {
-                                    item(key = "streaming_live") {
-                                        StreamingAssistantBubble(segments = streamingSegments)
                                     }
                                 }
                             }
                         }
 
+                        var lastError by remember { mutableStateOf<String?>(null) }
+                        if (error != null) lastError = error
                         FloatlyVisible(error != null) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = error.orEmpty(),
+                                    text = lastError.orEmpty(),
                                     color = colors.error,
                                     style = MaterialTheme.typography.bodyMedium
                                 )
@@ -424,6 +435,10 @@ private fun ChatComposerCard(
 ) {
     val colors = LocalBimaColors.current
     val trailingEnabled = busy || canSend
+    var lastAttachments by remember { mutableStateOf<List<Attachment>>(emptyList()) }
+    if (attachments.isNotEmpty()) {
+        lastAttachments = attachments
+    }
 
     Column(
         modifier = Modifier
@@ -431,17 +446,24 @@ private fun ChatComposerCard(
             .clip(ComposerShape)
             .background(colors.surfaceCard)
             .border(1.dp, colors.borderSubtle, ComposerShape)
+            .animateContentSize(tween(220, easing = BimaMotion.EaseOutSnappy))
             .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (attachments.isNotEmpty()) {
+        AnimatedVisibility(
+            visible = attachments.isNotEmpty(),
+            enter = expandVertically(tween(200, easing = BimaMotion.EaseOutSnappy)) +
+                fadeIn(tween(180, easing = BimaMotion.EaseOutSnappy)),
+            exit = shrinkVertically(tween(160, easing = BimaMotion.EaseOutSnappy)) +
+                fadeOut(tween(140, easing = BimaMotion.EaseOutSnappy))
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                attachments.forEach { attachment ->
+                lastAttachments.forEach { attachment ->
                     Box {
                         AttachmentPreviewThumb(
                             attachment = attachment,

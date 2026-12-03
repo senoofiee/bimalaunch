@@ -22,6 +22,11 @@ val AnthropicSerifText = FontFamily(
     Font(R.font.anthropic_serif_text_bold, FontWeight.Bold)
 )
 
+val JetBrainsMono = FontFamily(
+    Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
+    Font(R.font.jetbrains_mono_medium, FontWeight.Medium)
+)
+
 val BimaTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = AnthropicSerifDisplay,

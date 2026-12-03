@@ -7,6 +7,7 @@ internal enum class Panel {
     Menu,
     Chat,
     Google,
+    ChatGpt,
     Auto
 }
 

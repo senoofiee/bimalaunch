@@ -17,9 +17,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,6 +69,7 @@ import com.ren42377.bimalaunch.ai.chat.ChatController
 import com.ren42377.bimalaunch.ai.tools.WebViewCaptureResult
 import com.ren42377.bimalaunch.ai.tools.WebViewToolsHost
 import com.ren42377.bimalaunch.bridge.WebAppInterface
+import com.ren42377.bimalaunch.ui.ai.BimaModalOverlay
 import com.ren42377.bimalaunch.ui.strings.AppStrings
 import com.ren42377.bimalaunch.ui.theme.BimaTheme
 import kotlin.coroutines.resume
@@ -103,6 +106,7 @@ fun ExamWebViewScreen(
     var webViewUserAgent by remember { mutableStateOf<String?>(null) }
     var overlaySize by remember { mutableStateOf(IntSize.Zero) }
     var hasMainFrameError by remember { mutableStateOf(false) }
+    var showExitConfirmDialog by remember { mutableStateOf(false) }
 
     val webViewHost = remember(overlayState, activity) {
         object : WebViewToolsHost {
@@ -322,8 +326,12 @@ fun ExamWebViewScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
-            .systemBarsPadding()
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+        ) {
         AndroidView(
             factory = { _ ->
                 val examWebView = ExamWebView(activity).apply {
@@ -524,15 +532,124 @@ fun ExamWebViewScreen(
         InWebViewFloatOverlay(
             state = overlayState,
             safeMode = safeMode,
-            copiedToastText = strings.overlayCopiedToast,
+            strings = strings,
             captureWebViewBitmap = {
                 val webView = webViewRef ?: return@InWebViewFloatOverlay null
                 WebViewCaptureHelper.captureBitmap(webView, activity.window)
             },
             onPickImages = onPickImages,
-            onExitToMainMenu = onExitExam,
+            onExitToMainMenu = { showExitConfirmDialog = true },
             modifier = Modifier.fillMaxSize()
         )
+        }
+
+        ExamExitConfirmDialog(
+            visible = showExitConfirmDialog,
+            strings = strings,
+            onDismiss = { showExitConfirmDialog = false },
+            onConfirmExit = {
+                showExitConfirmDialog = false
+                onExitExam()
+            }
+        )
+    }
+}
+
+/**
+ * Confirmation modal shown when the user triggers exit from the floating menu
+ * so exam sessions are not abandoned accidentally.
+ */
+@Composable
+private fun ExamExitConfirmDialog(
+    visible: Boolean,
+    strings: AppStrings,
+    onDismiss: () -> Unit,
+    onConfirmExit: () -> Unit
+) {
+    val colors = BimaTheme.colors
+    BimaModalOverlay(
+        visible = visible,
+        onDismiss = onDismiss,
+        maxWidth = 380.dp,
+        horizontalPadding = 24.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(colors.surfaceCard)
+                        .border(1.dp, colors.borderSubtle, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_akar_alert),
+                        contentDescription = null,
+                        tint = colors.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Text(
+                    text = strings.examExitTitle,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Text(
+                text = strings.examExitMessage,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, colors.borderSubtle),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textSecondary),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                ) {
+                    Text(
+                        text = strings.buttonCancel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.textSecondary
+                    )
+                }
+
+                Button(
+                    onClick = onConfirmExit,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                ) {
+                    Text(
+                        text = strings.examExitConfirm,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
     }
 }
 

@@ -9,7 +9,7 @@ class OverlayMorphTest {
     @Test
     fun panelEntriesIncludeAutoAndExcludeCopyPanel() {
         assertEquals(
-            listOf(Panel.Bubble, Panel.Menu, Panel.Chat, Panel.Google, Panel.Auto),
+            listOf(Panel.Bubble, Panel.Menu, Panel.Chat, Panel.Google, Panel.ChatGpt, Panel.Auto),
             Panel.entries
         )
         assertFalse("Copy" in Panel.entries.map { it.name })

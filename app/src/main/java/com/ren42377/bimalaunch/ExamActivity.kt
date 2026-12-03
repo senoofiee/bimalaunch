@@ -122,9 +122,9 @@ class ExamActivity : ComponentActivity() {
         if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
             val state = floatOverlayState
             if (event.action == KeyEvent.ACTION_DOWN) {
-                if (event.repeatCount == 0 && state != null && state.canSummonFromHidden()) {
+                if (event.repeatCount == 0 && state != null) {
                     consumeNextVolumeUpRelease = true
-                    state.showFromHidden()
+                    state.summonFreshDefault()
                     return true
                 }
                 if (consumeNextVolumeUpRelease) {

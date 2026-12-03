@@ -6,10 +6,8 @@ import androidx.compose.ui.geometry.Rect
 import com.ren42377.bimalaunch.ai.chat.Attachment
 import com.ren42377.bimalaunch.ai.chat.ChatController
 import com.ren42377.bimalaunch.ai.chat.Message
-import com.ren42377.bimalaunch.ai.chat.ProviderConfig
 import com.ren42377.bimalaunch.ai.chat.ProviderHttpException
 import com.ren42377.bimalaunch.ai.chat.ProviderRequestContext
-import com.ren42377.bimalaunch.ai.chat.ResolvedModel
 import com.ren42377.bimalaunch.ai.chat.Role
 import com.ren42377.bimalaunch.ai.chat.StreamUpdate
 import com.ren42377.bimalaunch.ai.chat.ToolCall
@@ -121,11 +119,13 @@ class AutoController(
             ),
             visionModel = AutoModelRef(
                 providerId = prefs.getString(KEY_VISION_PROVIDER_ID, "").orEmpty(),
-                modelId = prefs.getString(KEY_VISION_MODEL_ID, "").orEmpty()
+                modelId = prefs.getString(KEY_VISION_MODEL_ID, "").orEmpty(),
+                effort = prefs.getString(KEY_VISION_EFFORT, null)?.takeIf { it.isNotBlank() }
             ),
             answerModel = AutoModelRef(
                 providerId = prefs.getString(KEY_ANSWER_PROVIDER_ID, "").orEmpty(),
-                modelId = prefs.getString(KEY_ANSWER_MODEL_ID, "").orEmpty()
+                modelId = prefs.getString(KEY_ANSWER_MODEL_ID, "").orEmpty(),
+                effort = prefs.getString(KEY_ANSWER_EFFORT, null)?.takeIf { it.isNotBlank() }
             )
         )
     }
@@ -139,8 +139,10 @@ class AutoController(
             .putInt(KEY_CPU_THREADS, AutoDetectorConfig.normalizeThreads(next.cpuThreads))
             .putString(KEY_VISION_PROVIDER_ID, next.visionModel.providerId)
             .putString(KEY_VISION_MODEL_ID, next.visionModel.modelId)
+            .putString(KEY_VISION_EFFORT, next.visionModel.effort)
             .putString(KEY_ANSWER_PROVIDER_ID, next.answerModel.providerId)
             .putString(KEY_ANSWER_MODEL_ID, next.answerModel.modelId)
+            .putString(KEY_ANSWER_EFFORT, next.answerModel.effort)
             .apply()
     }
 
@@ -161,12 +163,74 @@ class AutoController(
         updateSettings { it.copy(cpuThreads = normalized) }
     }
 
-    fun setVisionModel(providerId: String, modelId: String) {
-        updateSettings { it.copy(visionModel = AutoModelRef(providerId, modelId)) }
+    fun setVisionModel(providerId: String, modelId: String, effort: String? = null) {
+        updateModelRef(
+            providerId = providerId,
+            modelId = modelId,
+            requestedEffort = effort,
+            current = settings.value.visionModel,
+            options = availableVisionModels()
+        ) { nextRef -> copy(visionModel = nextRef) }
     }
 
-    fun setAnswerModel(providerId: String, modelId: String) {
-        updateSettings { it.copy(answerModel = AutoModelRef(providerId, modelId)) }
+    fun setAnswerModel(providerId: String, modelId: String, effort: String? = null) {
+        updateModelRef(
+            providerId = providerId,
+            modelId = modelId,
+            requestedEffort = effort,
+            current = settings.value.answerModel,
+            options = availableAnswerModels()
+        ) { nextRef -> copy(answerModel = nextRef) }
+    }
+
+    fun setVisionEffort(effort: String) {
+        val resolved = resolvedVisionModel() ?: return
+        if (effort !in resolved.model.efforts) return
+        updateSettings {
+            it.copy(
+                visionModel = AutoModelRef(
+                    providerId = resolved.provider.id,
+                    modelId = resolved.model.id,
+                    effort = effort
+                )
+            )
+        }
+    }
+
+    fun setAnswerEffort(effort: String) {
+        val resolved = resolvedAnswerModel() ?: return
+        if (effort !in resolved.model.efforts) return
+        updateSettings {
+            it.copy(
+                answerModel = AutoModelRef(
+                    providerId = resolved.provider.id,
+                    modelId = resolved.model.id,
+                    effort = effort
+                )
+            )
+        }
+    }
+
+    private inline fun updateModelRef(
+        providerId: String,
+        modelId: String,
+        requestedEffort: String?,
+        current: AutoModelRef,
+        options: List<AutoModelOption>,
+        apply: AutoSettings.(AutoModelRef) -> AutoSettings
+    ) {
+        val candidate = options.firstOrNull {
+            it.provider.id == providerId && it.model.id == modelId
+        }
+        val preserved = if (current.providerId == providerId && current.modelId == modelId) {
+            current.effort
+        } else {
+            null
+        }
+        val nextEffort = candidate?.model?.effectiveEffort(requestedEffort ?: preserved)
+            ?: (requestedEffort ?: preserved)
+        val nextRef = AutoModelRef(providerId = providerId, modelId = modelId, effort = nextEffort)
+        updateSettings { it.apply(nextRef) }
     }
 
     fun availableVisionModels(): List<AutoModelOption> =
@@ -1137,8 +1201,10 @@ class AutoController(
         private const val KEY_CPU_THREADS = "auto_cpu_threads"
         private const val KEY_VISION_PROVIDER_ID = "auto_vision_provider_id"
         private const val KEY_VISION_MODEL_ID = "auto_vision_model_id"
+        private const val KEY_VISION_EFFORT = "auto_vision_effort"
         private const val KEY_ANSWER_PROVIDER_ID = "auto_answer_provider_id"
         private const val KEY_ANSWER_MODEL_ID = "auto_answer_model_id"
+        private const val KEY_ANSWER_EFFORT = "auto_answer_effort"
 
         private const val SELECT_AUTO_ANSWER = "select_auto_answer"
         private const val RETRY_AUTO_VISION = "retry_auto_vision"

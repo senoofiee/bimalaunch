@@ -6,6 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +32,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -59,8 +67,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.ren42377.bimalaunch.R
 import com.ren42377.bimalaunch.ai.chat.BuiltinProviders
 import com.ren42377.bimalaunch.ai.chat.ChatController
@@ -74,6 +80,7 @@ import com.ren42377.bimalaunch.ai.chat.ProviderConfig
 import com.ren42377.bimalaunch.ai.chat.STANDARD_EFFORTS
 import com.ren42377.bimalaunch.ai.chat.effortLabel
 import com.ren42377.bimalaunch.ai.chat.sortEfforts
+import com.ren42377.bimalaunch.ui.theme.BimaMotion
 import com.ren42377.bimalaunch.ui.theme.BimaShape
 import com.ren42377.bimalaunch.ui.theme.LocalBimaColors
 import kotlinx.coroutines.CancellationException
@@ -86,29 +93,22 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun ProtocolChooserDialog(
+    visible: Boolean,
     onSelect: (Protocol) -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = LocalBimaColors.current
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    BimaModalOverlay(
+        visible = visible,
+        onDismiss = onDismiss
     ) {
-        Surface(
-            shape = BimaShape.Large,
-            color = colors.surfaceElevated,
-            border = BorderStroke(1.dp, colors.borderSubtle),
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 24.dp)
+                .heightIn(max = 620.dp)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 620.dp)
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
                 Text(
                     text = "Pilih penyedia AI",
                     style = MaterialTheme.typography.headlineMedium,
@@ -196,7 +196,6 @@ fun ProtocolChooserDialog(
                         color = colors.textSecondary
                     )
                 }
-            }
         }
     }
 }
@@ -312,6 +311,8 @@ fun ProviderEditorScreen(
 
     var showModelDialog by remember { mutableStateOf(false) }
     var editingModelIndex by remember { mutableStateOf<Int?>(null) }
+    var lastEditingModel by remember { mutableStateOf<ModelConfig?>(null) }
+    var modelDialogSession by remember { mutableStateOf(0) }
 
     // Capture newly completed OAuth tokens from ChatController's application-scoped flow.
     LaunchedEffect(oauthState, protocol) {
@@ -345,15 +346,17 @@ fun ProviderEditorScreen(
         ProviderAuthType.ApiKey -> protocol.label
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .imePadding()
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -536,37 +539,48 @@ fun ProviderEditorScreen(
                 )
             }
 
-            if (models.isEmpty()) {
-                Surface(
-                    shape = BimaShape.Medium,
-                    color = colors.surfaceCard,
-                    border = BorderStroke(1.dp, colors.borderSubtle),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Belum ada model ditambahkan. Tekan tombol di bawah untuk menambah model.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary,
-                        modifier = Modifier.padding(14.dp)
-                    )
-                }
-            } else {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    models.forEachIndexed { index, model ->
-                        ModelTagChip(
-                            model = model,
-                            onEdit = {
-                                editingModelIndex = index
-                                showModelDialog = true
-                            },
-                            onRemove = {
-                                models = models.filterIndexed { i, _ -> i != index }
-                            }
+            FloatlyTransition(
+                target = models.isEmpty(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(tween(220, easing = BimaMotion.EaseOutSnappy))
+            ) { empty ->
+                if (empty) {
+                    Surface(
+                        shape = BimaShape.Medium,
+                        color = colors.surfaceCard,
+                        border = BorderStroke(1.dp, colors.borderSubtle),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Belum ada model ditambahkan. Tekan tombol di bawah untuk menambah model.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(14.dp)
                         )
+                    }
+                } else {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize(tween(220, easing = BimaMotion.EaseOutSnappy)),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        models.forEachIndexed { index, model ->
+                            ModelTagChip(
+                                model = model,
+                                onEdit = {
+                                    editingModelIndex = index
+                                    lastEditingModel = model
+                                    modelDialogSession += 1
+                                    showModelDialog = true
+                                },
+                                onRemove = {
+                                    models = models.filterIndexed { i, _ -> i != index }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -621,6 +635,8 @@ fun ProviderEditorScreen(
             OutlinedButton(
                 onClick = {
                     editingModelIndex = null
+                    lastEditingModel = null
+                    modelDialogSession += 1
                     showModelDialog = true
                 },
                 enabled = !saving,
@@ -782,11 +798,11 @@ fun ProviderEditorScreen(
         Spacer(modifier = Modifier.height(24.dp))
     }
 
-    if (showModelDialog) {
-        val currentEditing = editingModelIndex?.let { models.getOrNull(it) }
         ModelConfigDialog(
+            visible = showModelDialog,
+            sessionKey = modelDialogSession,
             protocol = protocol,
-            initial = currentEditing,
+            initial = lastEditingModel,
             discover = {
                 chat.discoverModels(
                     protocol = protocol,
@@ -796,10 +812,7 @@ fun ProviderEditorScreen(
                     pendingOAuth = pendingOAuth
                 )
             },
-            onDismiss = {
-                showModelDialog = false
-                editingModelIndex = null
-            },
+            onDismiss = { showModelDialog = false },
             onSave = { savedModel ->
                 val targetIndex = editingModelIndex
                 models = if (targetIndex != null && targetIndex in models.indices) {
@@ -808,10 +821,16 @@ fun ProviderEditorScreen(
                     models.filterNot { it.id.equals(savedModel.id, ignoreCase = true) } + savedModel
                 }
                 showModelDialog = false
-                editingModelIndex = null
             }
         )
     }
+}
+
+private enum class OAuthUiStage {
+    IDLE,
+    WORKING,
+    WAITING_BROWSER,
+    WAITING_DEVICE_CODE
 }
 
 @Composable
@@ -839,6 +858,26 @@ private fun OAuthConnectionCard(
         else -> false
     }
     var manualUrl by remember { mutableStateOf("") }
+    // Keep snapshots across OAuth state transitions so FloatlyTransition exits with valid text.
+    var lastBrowserState by remember { mutableStateOf<OAuthLoginState.WaitingBrowser?>(null) }
+    var lastDeviceState by remember { mutableStateOf<OAuthLoginState.WaitingDeviceCode?>(null) }
+    var lastWorkingState by remember { mutableStateOf<OAuthLoginState.Working?>(null) }
+    var lastFailedMessage by remember { mutableStateOf<String?>(null) }
+    if (activeForProtocol) {
+        when (oauthState) {
+            is OAuthLoginState.WaitingBrowser -> lastBrowserState = oauthState
+            is OAuthLoginState.WaitingDeviceCode -> lastDeviceState = oauthState
+            is OAuthLoginState.Working -> lastWorkingState = oauthState
+            is OAuthLoginState.Failed -> lastFailedMessage = oauthState.message
+            else -> Unit
+        }
+    }
+    val oauthStage = when {
+        activeForProtocol && oauthState is OAuthLoginState.WaitingBrowser -> OAuthUiStage.WAITING_BROWSER
+        activeForProtocol && oauthState is OAuthLoginState.WaitingDeviceCode -> OAuthUiStage.WAITING_DEVICE_CODE
+        activeForProtocol && oauthState is OAuthLoginState.Working -> OAuthUiStage.WORKING
+        else -> OAuthUiStage.IDLE
+    }
 
     Surface(
         shape = BimaShape.Medium,
@@ -849,6 +888,7 @@ private fun OAuthConnectionCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize(tween(240, easing = BimaMotion.EaseOutSnappy))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -862,7 +902,13 @@ private fun OAuthConnectionCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.textSecondary
                 )
-                if (isConnected) {
+                AnimatedVisibility(
+                    visible = isConnected,
+                    enter = fadeIn(tween(180, easing = BimaMotion.EaseOutSnappy)) +
+                        scaleIn(initialScale = 0.85f, animationSpec = tween(200, easing = BimaMotion.EaseOutSnappy)),
+                    exit = fadeOut(tween(140, easing = BimaMotion.EaseOutSnappy)) +
+                        scaleOut(targetScale = 0.85f, animationSpec = tween(140, easing = BimaMotion.EaseOutSnappy))
+                ) {
                     Row(
                         modifier = Modifier
                             .clip(BimaShape.Pill)
@@ -882,182 +928,209 @@ private fun OAuthConnectionCard(
                 }
             }
 
-            if (isConnected) {
-                val detailLines = buildList {
-                    if (!connectedEmail.isNullOrBlank()) {
-                        val suffix = connectedPlan?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-                        add("Akun: $connectedEmail$suffix")
-                    } else {
-                        add("Token OAuth tersimpan dengan aman.")
+            FloatlyTransition(target = isConnected) { connected ->
+                if (connected) {
+                    val detailLines = buildList {
+                        if (!connectedEmail.isNullOrBlank()) {
+                            val suffix = connectedPlan?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                            add("Akun: $connectedEmail$suffix")
+                        } else {
+                            add("Token OAuth tersimpan dengan aman.")
+                        }
+                        if (!connectedProject.isNullOrBlank()) {
+                            add("Proyek: $connectedProject")
+                        }
                     }
-                    if (!connectedProject.isNullOrBlank()) {
-                        add("Proyek: $connectedProject")
-                    }
+                    Text(
+                        text = detailLines.joinToString("\n"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textPrimary
+                    )
+                } else {
+                    Text(
+                        text = if (protocol == Protocol.Codex) {
+                            "Masuk dengan akun ChatGPT Anda untuk mengakses model Codex tanpa API key terpisah."
+                        } else {
+                            "Masuk dengan akun Google Anda untuk mengakses Gemini 4, Gemini 3.8, dan Claude lewat Antigravity."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary
+                    )
                 }
-                Text(
-                    text = detailLines.joinToString("\n"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textPrimary
-                )
-            } else {
-                Text(
-                    text = if (protocol == Protocol.Codex) {
-                        "Masuk dengan akun ChatGPT Anda untuk mengakses model Codex tanpa API key terpisah."
-                    } else {
-                        "Masuk dengan akun Google Anda untuk mengakses Gemini 4, Gemini 3.8, dan Claude lewat Antigravity."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary
-                )
             }
 
-            if (activeForProtocol && oauthState is OAuthLoginState.WaitingBrowser) {
-                Text(
-                    text = oauthState.status,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textPrimary
-                )
-                Row(
+            FloatlyTransition(target = oauthStage) { stage ->
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Action(
-                        label = "Buka browser",
-                        icon = R.drawable.ic_akar_globe,
-                        filled = true,
-                        compact = true,
-                        modifier = Modifier.weight(1f)
-                    ) { onOpenUrl(oauthState.authorizeUrl) }
-                    Action(
-                        label = "Batal",
-                        icon = R.drawable.ic_akar_cross,
-                        compact = true
-                    ) { onCancelLogin() }
-                }
-                BimaTextField(
-                    value = manualUrl,
-                    onValueChange = { manualUrl = it },
-                    label = "Fallback: tempel URL callback jika tidak kembali otomatis",
-                    placeholder = "http://localhost:...",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (manualUrl.isNotBlank()) {
-                    Action(
-                        label = "Gunakan URL callback",
-                        icon = R.drawable.ic_akar_check,
-                        compact = true,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        onSubmitManualCallback(manualUrl)
-                        manualUrl = ""
-                    }
-                }
-            } else if (activeForProtocol && oauthState is OAuthLoginState.WaitingDeviceCode) {
-                Text(
-                    text = oauthState.status,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary
-                )
-                Surface(
-                    shape = BimaShape.Medium,
-                    color = colors.surfaceElevated,
-                    border = BorderStroke(1.dp, colors.borderPrimary),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = oauthState.userCode,
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = colors.textPrimary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Action(
-                        label = "Salin & buka tautan",
-                        icon = R.drawable.ic_akar_copy,
-                        filled = true,
-                        compact = true,
-                        modifier = Modifier.weight(1f)
-                    ) { onCopyAndOpen(oauthState.userCode, oauthState.verificationUrl) }
-                    Action(
-                        label = "Batal",
-                        icon = R.drawable.ic_akar_cross,
-                        compact = true
-                    ) { onCancelLogin() }
-                }
-            } else if (activeForProtocol && oauthState is OAuthLoginState.Working) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = oauthState.status,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Action(
-                        label = "Batal",
-                        compact = true
-                    ) { onCancelLogin() }
-                }
-            } else {
-                if (activeForProtocol && oauthState is OAuthLoginState.Failed) {
-                    Text(
-                        text = oauthState.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.error
-                    )
-                }
-                Button(
-                    onClick = onStartPrimaryLogin,
-                    enabled = enabled,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primary,
-                        contentColor = colors.onPrimary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                ) {
-                    Akar(R.drawable.ic_akar_globe, tint = colors.onPrimary, size = 16.dp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = when {
-                            isConnected -> "Login ulang via browser"
-                            protocol == Protocol.Codex -> "Login dengan ChatGPT"
-                            else -> "Login dengan Google"
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.onPrimary
-                    )
-                }
-                if (protocol == Protocol.Codex) {
-                    OutlinedButton(
-                        onClick = onStartDeviceLogin,
-                        enabled = enabled,
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, colors.borderPrimary),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textPrimary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                    ) {
-                        Akar(R.drawable.ic_akar_key, tint = colors.textPrimary, size = 16.dp)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Login dengan kode perangkat",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.textPrimary
-                        )
+                    when (stage) {
+                        OAuthUiStage.WAITING_BROWSER -> {
+                            val browserState = lastBrowserState
+                            if (browserState != null) {
+                                Text(
+                                    text = browserState.status,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textPrimary
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Action(
+                                        label = "Buka browser",
+                                        icon = R.drawable.ic_akar_globe,
+                                        filled = true,
+                                        compact = true,
+                                        modifier = Modifier.weight(1f)
+                                    ) { onOpenUrl(browserState.authorizeUrl) }
+                                    Action(
+                                        label = "Batal",
+                                        icon = R.drawable.ic_akar_cross,
+                                        compact = true
+                                    ) { onCancelLogin() }
+                                }
+                                BimaTextField(
+                                    value = manualUrl,
+                                    onValueChange = { manualUrl = it },
+                                    label = "Fallback: tempel URL callback jika tidak kembali otomatis",
+                                    placeholder = "http://localhost:...",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                FloatlyVisible(visible = manualUrl.isNotBlank()) {
+                                    Action(
+                                        label = "Gunakan URL callback",
+                                        icon = R.drawable.ic_akar_check,
+                                        compact = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        onSubmitManualCallback(manualUrl)
+                                        manualUrl = ""
+                                    }
+                                }
+                            }
+                        }
+
+                        OAuthUiStage.WAITING_DEVICE_CODE -> {
+                            val deviceState = lastDeviceState
+                            if (deviceState != null) {
+                                Text(
+                                    text = deviceState.status,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textSecondary
+                                )
+                                Surface(
+                                    shape = BimaShape.Medium,
+                                    color = colors.surfaceElevated,
+                                    border = BorderStroke(1.dp, colors.borderPrimary),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = deviceState.userCode,
+                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = colors.textPrimary,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Action(
+                                        label = "Salin & buka tautan",
+                                        icon = R.drawable.ic_akar_copy,
+                                        filled = true,
+                                        compact = true,
+                                        modifier = Modifier.weight(1f)
+                                    ) { onCopyAndOpen(deviceState.userCode, deviceState.verificationUrl) }
+                                    Action(
+                                        label = "Batal",
+                                        icon = R.drawable.ic_akar_cross,
+                                        compact = true
+                                    ) { onCancelLogin() }
+                                }
+                            }
+                        }
+
+                        OAuthUiStage.WORKING -> {
+                            val workingState = lastWorkingState
+                            if (workingState != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = workingState.status,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Action(
+                                        label = "Batal",
+                                        compact = true
+                                    ) { onCancelLogin() }
+                                }
+                            }
+                        }
+
+                        OAuthUiStage.IDLE -> {
+                            val hasError = activeForProtocol && oauthState is OAuthLoginState.Failed
+                            FloatlyVisible(visible = hasError) {
+                                Text(
+                                    text = lastFailedMessage.orEmpty(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.error
+                                )
+                            }
+                            Button(
+                                onClick = onStartPrimaryLogin,
+                                enabled = enabled,
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.primary,
+                                    contentColor = colors.onPrimary
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                            ) {
+                                Akar(R.drawable.ic_akar_globe, tint = colors.onPrimary, size = 16.dp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = when {
+                                        isConnected -> "Login ulang via browser"
+                                        protocol == Protocol.Codex -> "Login dengan ChatGPT"
+                                        else -> "Login dengan Google"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.onPrimary
+                                )
+                            }
+                            if (protocol == Protocol.Codex) {
+                                OutlinedButton(
+                                    onClick = onStartDeviceLogin,
+                                    enabled = enabled,
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, colors.borderPrimary),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textPrimary),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(44.dp)
+                                ) {
+                                    Akar(R.drawable.ic_akar_key, tint = colors.textPrimary, size = 16.dp)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Login dengan kode perangkat",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = colors.textPrimary
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1132,6 +1205,8 @@ private fun ModelTagChip(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModelConfigDialog(
+    visible: Boolean,
+    sessionKey: Int,
     protocol: Protocol,
     initial: ModelConfig?,
     discover: suspend () -> List<DiscoveredModel>,
@@ -1141,25 +1216,30 @@ private fun ModelConfigDialog(
     val scope = rememberCoroutineScope()
     val colors = LocalBimaColors.current
 
-    var modelId by remember(initial?.id) { mutableStateOf(initial?.id.orEmpty()) }
-    var selectedEfforts by remember(initial?.id) { mutableStateOf(initial?.efforts?.toSet() ?: emptySet()) }
-    var effortRequestSpec by remember(initial?.id) {
+    var modelId by remember(sessionKey, initial?.id) { mutableStateOf(initial?.id.orEmpty()) }
+    var selectedEfforts by remember(sessionKey, initial?.id) { mutableStateOf(initial?.efforts?.toSet() ?: emptySet()) }
+    var effortRequestSpec by remember(sessionKey, initial?.id) {
         mutableStateOf(initial?.effortRequestSpec?.ifBlank { protocol.defaultEffortSpec } ?: protocol.defaultEffortSpec)
     }
-    var supportsImages by remember(initial?.id) {
+    var supportsImages by remember(sessionKey, initial?.id) {
         mutableStateOf(initial?.supportsImages ?: (protocol == Protocol.Codex || protocol == Protocol.Antigravity))
     }
-    var supportsTools by remember(initial?.id) {
+    var supportsTools by remember(sessionKey, initial?.id) {
         mutableStateOf(initial?.supportsTools ?: (protocol.authType != ProviderAuthType.ApiKey))
     }
-    var supportsWebSearch by remember(initial?.id) {
+    var supportsWebSearch by remember(sessionKey, initial?.id) {
         mutableStateOf(initial?.supportsWebSearch ?: (protocol.authType != ProviderAuthType.ApiKey))
     }
 
-    var discovered by remember { mutableStateOf<List<DiscoveredModel>>(emptyList()) }
-    var fetching by remember { mutableStateOf(false) }
-    var detectionNote by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var discovered by remember(sessionKey) { mutableStateOf<List<DiscoveredModel>>(emptyList()) }
+    var fetching by remember(sessionKey) { mutableStateOf(false) }
+    var detectionNote by remember(sessionKey) { mutableStateOf<String?>(null) }
+    var error by remember(sessionKey) { mutableStateOf<String?>(null) }
+    var lastDetectionNote by remember(sessionKey) { mutableStateOf<String?>(null) }
+    var lastError by remember(sessionKey) { mutableStateOf<String?>(null) }
+    var lastFiltered by remember(sessionKey) { mutableStateOf<List<DiscoveredModel>>(emptyList()) }
+    if (detectionNote != null) lastDetectionNote = detectionNote
+    if (error != null) lastError = error
 
     fun applyDiscovered(choice: DiscoveredModel) {
         modelId = choice.id
@@ -1177,25 +1257,19 @@ private fun ModelConfigDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    BimaModalOverlay(
+        visible = visible,
+        onDismiss = onDismiss,
+        maxWidth = 480.dp,
+        horizontalPadding = 18.dp
     ) {
-        Surface(
-            shape = BimaShape.Large,
-            color = colors.surfaceElevated,
-            border = BorderStroke(1.dp, colors.borderSubtle),
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 24.dp)
+                .heightIn(max = 620.dp)
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 620.dp)
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
                 Text(
                     text = if (initial == null) "Tambah model" else "Edit model",
                     style = MaterialTheme.typography.headlineMedium,
@@ -1205,6 +1279,7 @@ private fun ModelConfigDialog(
                 Column(
                     modifier = Modifier
                         .weight(1f, fill = false)
+                        .animateContentSize(tween(220, easing = BimaMotion.EaseOutSnappy))
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -1253,7 +1328,7 @@ private fun ModelConfigDialog(
 
                     FloatlyVisible(error != null) {
                         Text(
-                            text = error.orEmpty(),
+                            text = lastError.orEmpty(),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.error
                         )
@@ -1263,6 +1338,9 @@ private fun ModelConfigDialog(
                         modelId.isBlank() || it.id.contains(modelId, true) || it.title.contains(modelId, true)
                     }
                     if (filtered.isNotEmpty()) {
+                        lastFiltered = filtered
+                    }
+                    FloatlyVisible(visible = filtered.isNotEmpty()) {
                         Surface(
                             shape = BimaShape.Medium,
                             color = colors.surfaceCard,
@@ -1274,7 +1352,7 @@ private fun ModelConfigDialog(
                                     .heightIn(max = 148.dp)
                                     .verticalScroll(rememberScrollState())
                             ) {
-                                filtered.take(60).forEachIndexed { index, choice ->
+                                lastFiltered.take(60).forEachIndexed { index, choice ->
                                     if (index > 0) {
                                         HorizontalDivider(color = colors.borderSubtle)
                                     }
@@ -1315,7 +1393,7 @@ private fun ModelConfigDialog(
 
                     FloatlyVisible(detectionNote != null) {
                         Text(
-                            text = detectionNote.orEmpty(),
+                            text = lastDetectionNote.orEmpty(),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.textSecondary
                         )
@@ -1455,7 +1533,6 @@ private fun ModelConfigDialog(
                         )
                     }
                 }
-            }
         }
     }
 }

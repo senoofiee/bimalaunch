@@ -1,5 +1,6 @@
 package com.ren42377.bimalaunch.ui.strings
 
+import com.ren42377.bimalaunch.ai.auto.AutoMode
 import com.ren42377.bimalaunch.data.model.AppLanguage
 
 /**
@@ -84,8 +85,30 @@ data class AppStrings(
     val settingsAutoPickAnswerTitle: String,
     val settingsAutoNoVisionModels: String,
     val settingsAutoNoAnswerModels: String,
-    val settingsAutoFastDisabledNotice: String
+    val settingsAutoFastDisabledNotice: String,
+    val settingsSecurityLabel: String,
+    val settingsAutoModelNotSet: String,
+    val autoModeStable: String,
+    val autoModeBalance: String,
+    val autoModeFast: String,
+    val autoBackToMenu: String,
+    val autoStartButton: String,
+    val autoStopButton: String,
+    val autoAlwaysOnLabel: String,
+    val autoDrawBoxLabel: String,
+    val autoVisionModelLabel: String,
+    val autoAnswerModelLabel: String,
+    val overlayUploadingGoogle: String,
+    val overlayLoadingChatGpt: String,
+    val overlayChatGptLoadError: String,
+    val overlayRetryButton: String
 ) {
+    fun autoModeLabel(mode: AutoMode): String = when (mode) {
+        AutoMode.STABLE -> autoModeStable
+        AutoMode.BALANCE -> autoModeBalance
+        AutoMode.FAST -> autoModeFast
+    }
+
     companion object {
         private val indonesian = AppStrings(
             brandName = "BIMALaunch",
@@ -166,7 +189,23 @@ data class AppStrings(
             settingsAutoPickAnswerTitle = "Pilih Model AI Jawaban",
             settingsAutoNoVisionModels = "Belum ada model berfitur gambar dengan kredensial aktif.",
             settingsAutoNoAnswerModels = "Belum ada model AI dengan kredensial aktif.",
-            settingsAutoFastDisabledNotice = "Mode Fast dinonaktifkan saat Safe Mode aktif."
+            settingsAutoFastDisabledNotice = "Mode Fast dinonaktifkan saat Safe Mode aktif.",
+            settingsSecurityLabel = "KEAMANAN",
+            settingsAutoModelNotSet = "Belum dipilih",
+            autoModeStable = "Stabil",
+            autoModeBalance = "Seimbang",
+            autoModeFast = "Cepat",
+            autoBackToMenu = "Kembali ke menu",
+            autoStartButton = "Start",
+            autoStopButton = "Stop",
+            autoAlwaysOnLabel = "Selalu aktif",
+            autoDrawBoxLabel = "Drawbox",
+            autoVisionModelLabel = "Model Vision",
+            autoAnswerModelLabel = "Model Jawaban",
+            overlayUploadingGoogle = "Mengunggah gambar...",
+            overlayLoadingChatGpt = "Memuat ChatGPT...",
+            overlayChatGptLoadError = "Gagal memuat ChatGPT.",
+            overlayRetryButton = "Coba lagi"
         )
 
         private val english = AppStrings(
@@ -248,7 +287,23 @@ data class AppStrings(
             settingsAutoPickAnswerTitle = "Select AI Answer Model",
             settingsAutoNoVisionModels = "No image-capable model with active credentials found.",
             settingsAutoNoAnswerModels = "No AI model with active credentials found.",
-            settingsAutoFastDisabledNotice = "Fast mode is disabled while Safe Mode is enabled."
+            settingsAutoFastDisabledNotice = "Fast mode is disabled while Safe Mode is enabled.",
+            settingsSecurityLabel = "SECURITY",
+            settingsAutoModelNotSet = "Not set",
+            autoModeStable = "Stable",
+            autoModeBalance = "Balance",
+            autoModeFast = "Fast",
+            autoBackToMenu = "Back to menu",
+            autoStartButton = "Start",
+            autoStopButton = "Stop",
+            autoAlwaysOnLabel = "Always On",
+            autoDrawBoxLabel = "Drawbox",
+            autoVisionModelLabel = "Vision Model",
+            autoAnswerModelLabel = "Answer Model",
+            overlayUploadingGoogle = "Uploading image...",
+            overlayLoadingChatGpt = "Loading ChatGPT...",
+            overlayChatGptLoadError = "Failed to load ChatGPT.",
+            overlayRetryButton = "Retry"
         )
 
         fun forLanguage(language: AppLanguage): AppStrings {

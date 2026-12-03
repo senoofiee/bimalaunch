@@ -4,6 +4,7 @@ import com.ren42377.bimalaunch.ai.chat.ChatState
 import com.ren42377.bimalaunch.ai.chat.ModelConfig
 import com.ren42377.bimalaunch.ai.chat.ProviderConfig
 import com.ren42377.bimalaunch.ai.chat.ResolvedModel
+import com.ren42377.bimalaunch.ai.chat.effortLabel
 
 /**
  * Execution strategies supported by the Auto exam runner.
@@ -82,7 +83,8 @@ data class AutoDetectorConfig(
  */
 data class AutoModelRef(
     val providerId: String = "",
-    val modelId: String = ""
+    val modelId: String = "",
+    val effort: String? = null
 ) {
     val isSpecified: Boolean
         get() = providerId.isNotBlank() && modelId.isNotBlank()
@@ -111,16 +113,27 @@ data class AutoSettings(
  */
 data class AutoModelOption(
     val provider: ProviderConfig,
-    val model: ModelConfig
+    val model: ModelConfig,
+    val effort: String? = null
 ) {
-    fun toRef(): AutoModelRef = AutoModelRef(providerId = provider.id, modelId = model.id)
+    fun toRef(): AutoModelRef = AutoModelRef(
+        providerId = provider.id,
+        modelId = model.id,
+        effort = effort
+    )
 
     fun toResolvedModel(conversationEffort: String? = null): ResolvedModel {
         return ResolvedModel(
             provider = provider,
             model = model,
-            effort = model.effectiveEffort(conversationEffort)
+            effort = model.effectiveEffort(effort ?: conversationEffort)
         )
+    }
+
+    fun displayLabel(): String {
+        val activeEffort = effort?.takeIf { it.isNotBlank() && model.efforts.size >= 2 }
+        val badge = activeEffort?.let(::effortLabel)
+        return if (badge != null) "${model.id} ($badge)" else model.id
     }
 }
 
@@ -162,41 +175,44 @@ object AutoModelResolver {
         preferred: AutoModelRef,
         chatState: ChatState,
         hasCredentials: (ProviderConfig) -> Boolean
-    ): AutoModelOption? {
-        val options = availableVisionModels(chatState, hasCredentials)
-        if (options.isEmpty()) return null
-        if (preferred.isSpecified) {
-            options.firstOrNull {
-                it.provider.id == preferred.providerId && it.model.id == preferred.modelId
-            }?.let { return it }
-        }
-        val activeConv = chatState.conversations.find { it.id == chatState.selectedId }
-        if (activeConv != null) {
-            options.firstOrNull {
-                it.provider.id == activeConv.providerId && it.model.id == activeConv.modelId
-            }?.let { return it }
-        }
-        return options.first()
-    }
+    ): AutoModelOption? = resolveModelOption(
+        options = availableVisionModels(chatState, hasCredentials),
+        preferred = preferred,
+        chatState = chatState
+    )
 
     fun resolveAnswerModel(
         preferred: AutoModelRef,
         chatState: ChatState,
         hasCredentials: (ProviderConfig) -> Boolean
+    ): AutoModelOption? = resolveModelOption(
+        options = availableAnswerModels(chatState, hasCredentials),
+        preferred = preferred,
+        chatState = chatState
+    )
+
+    private fun resolveModelOption(
+        options: List<AutoModelOption>,
+        preferred: AutoModelRef,
+        chatState: ChatState
     ): AutoModelOption? {
-        val options = availableAnswerModels(chatState, hasCredentials)
         if (options.isEmpty()) return null
         if (preferred.isSpecified) {
             options.firstOrNull {
                 it.provider.id == preferred.providerId && it.model.id == preferred.modelId
-            }?.let { return it }
+            }?.let { match ->
+                return match.copy(effort = match.model.effectiveEffort(preferred.effort))
+            }
         }
         val activeConv = chatState.conversations.find { it.id == chatState.selectedId }
         if (activeConv != null) {
             options.firstOrNull {
                 it.provider.id == activeConv.providerId && it.model.id == activeConv.modelId
-            }?.let { return it }
+            }?.let { match ->
+                return match.copy(effort = match.model.effectiveEffort(activeConv.effort))
+            }
         }
-        return options.first()
+        val fallback = options.first()
+        return fallback.copy(effort = fallback.model.effectiveEffort(null))
     }
 }

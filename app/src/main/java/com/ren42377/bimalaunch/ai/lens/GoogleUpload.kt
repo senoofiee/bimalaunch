@@ -1,7 +1,6 @@
 package com.ren42377.bimalaunch.ai.lens
 
 import android.annotation.SuppressLint
-import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.CookieManager
@@ -10,7 +9,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.FrameLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -18,8 +16,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.webkit.WebSettingsCompat
-import androidx.webkit.WebViewFeature
+import com.ren42377.bimalaunch.ui.exam.COMPACT_WEB_DPI_SCALE
+import com.ren42377.bimalaunch.ui.exam.ScaledWebContainer
+import com.ren42377.bimalaunch.ui.exam.createCompactLightWebView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -36,7 +35,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
-import kotlin.math.roundToInt
 
 sealed interface GooglePage {
     data object Idle : GooglePage
@@ -225,34 +223,10 @@ private class WebViewCookieJar : CookieJar {
 fun GoogleResults(page: GooglePage, onFinished: (Long, Boolean) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val web = remember(context) {
-        WebView(context).apply {
-            // Keep the Google Lens results card strictly light regardless of app/system dark mode.
-            setBackgroundColor(android.graphics.Color.WHITE)
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            settings.useWideViewPort = false
-            settings.loadWithOverviewMode = false
-            settings.builtInZoomControls = false
-            settings.displayZoomControls = false
-            settings.textZoom = 100
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-                WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)
-            }
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
-                @Suppress("DEPRECATION")
-                WebSettingsCompat.setForceDark(settings, WebSettingsCompat.FORCE_DARK_OFF)
-            }
-            runCatching {
-                val cookies = CookieManager.getInstance()
-                cookies.setAcceptCookie(true)
-                cookies.setAcceptThirdPartyCookies(this, true)
-            }
-        }
+        createCompactLightWebView(context)
     }
     val container = remember(context, web) {
-        ScaledWebContainer(context, WEB_DPI_SCALE).apply {
+        ScaledWebContainer(context, COMPACT_WEB_DPI_SCALE).apply {
             addView(web)
         }
     }
@@ -323,44 +297,7 @@ fun GoogleResults(page: GooglePage, onFinished: (Long, Boolean) -> Unit, modifie
     }
 }
 
-// Lays out the WebView at a larger logical viewport and scales it down to fit the compact
-// floating card, raising effective DPI while keeping native touch mapping accurate.
-private class ScaledWebContainer(
-    context: Context,
-    private val dpiScale: Float
-) : FrameLayout(context) {
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val width = MeasureSpec.getSize(widthMeasureSpec)
-        val height = MeasureSpec.getSize(heightMeasureSpec)
-        setMeasuredDimension(width, height)
-        val scaledWidth = (width * dpiScale).roundToInt().coerceAtLeast(1)
-        val scaledHeight = (height * dpiScale).roundToInt().coerceAtLeast(1)
-        val childWidthSpec = MeasureSpec.makeMeasureSpec(scaledWidth, MeasureSpec.EXACTLY)
-        val childHeightSpec = MeasureSpec.makeMeasureSpec(scaledHeight, MeasureSpec.EXACTLY)
-        for (index in 0 until childCount) {
-            getChildAt(index).measure(childWidthSpec, childHeightSpec)
-        }
-    }
-
-    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        val width = right - left
-        val height = bottom - top
-        val scaledWidth = (width * dpiScale).roundToInt().coerceAtLeast(1)
-        val scaledHeight = (height * dpiScale).roundToInt().coerceAtLeast(1)
-        val inverseScale = 1f / dpiScale
-        for (index in 0 until childCount) {
-            val child = getChildAt(index)
-            child.pivotX = 0f
-            child.pivotY = 0f
-            child.scaleX = inverseScale
-            child.scaleY = inverseScale
-            child.layout(0, 0, scaledWidth, scaledHeight)
-        }
-    }
-}
-
 private const val LENS_HOME = "https://lens.google.com/"
-private const val WEB_DPI_SCALE = 1.55f
 
 private fun googleHost(uri: Uri): Boolean = uri.scheme == "https" && uri.host in setOf(
     "www.google.com",

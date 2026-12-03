@@ -1,13 +1,22 @@
 package com.ren42377.bimalaunch.ui.ai
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,14 +24,15 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -35,14 +45,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ren42377.bimalaunch.R
 import com.ren42377.bimalaunch.ai.auto.AutoController
+import com.ren42377.bimalaunch.ai.auto.AutoMode
 import com.ren42377.bimalaunch.ai.chat.ChatController
 import com.ren42377.bimalaunch.ai.chat.ProviderConfig
+import com.ren42377.bimalaunch.ui.strings.AppStrings
 import com.ren42377.bimalaunch.ui.theme.BimaMotion
 import com.ren42377.bimalaunch.ui.theme.BimaShape
 import com.ren42377.bimalaunch.ui.theme.LocalBimaColors
@@ -53,14 +67,18 @@ private enum class AutoModelTarget {
     ANSWER
 }
 
+private val ModeContainerShape = RoundedCornerShape(12.dp)
+private val ModeIndicatorShape = RoundedCornerShape(9.dp)
+
 /**
- * Light-themed Float AI panel for Auto exam detection and Auto Play controls without a mascot.
+ * Light-themed Float AI panel for Auto mode selection, model binding, and execution controls.
  */
 @Composable
 fun AutoPanel(
     auto: AutoController,
     chat: ChatController,
     safeMode: Boolean,
+    strings: AppStrings,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -97,20 +115,26 @@ fun AutoPanel(
             ) {
                 IconAction(
                     icon = R.drawable.ic_akar_chevron_left,
-                    label = "Kembali ke menu",
+                    label = strings.autoBackToMenu,
                     size = 32.dp,
                     iconSize = 18.dp,
                     onClick = onBack
                 )
                 Text(
-                    text = "Auto - ${settings.mode.displayName}",
+                    text = "Auto - ${strings.autoModeLabel(settings.mode)}",
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (autoRunning) {
+                AnimatedVisibility(
+                    visible = autoRunning,
+                    enter = fadeIn(tween(180, easing = BimaMotion.EaseOutSnappy)) +
+                        scaleIn(initialScale = 0.4f, animationSpec = tween(200, easing = BimaMotion.EaseOutSnappy)),
+                    exit = fadeOut(tween(140, easing = BimaMotion.EaseOutSnappy)) +
+                        scaleOut(targetScale = 0.4f, animationSpec = tween(140, easing = BimaMotion.EaseOutSnappy))
+                ) {
                     Box(
                         modifier = Modifier
                             .size(8.dp)
@@ -126,97 +150,71 @@ fun AutoPanel(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(top = 6.dp, bottom = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Surface(
-                    shape = BimaShape.Medium,
-                    color = colors.surfaceCard,
-                    border = BorderStroke(1.dp, colors.borderSubtle),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = if (fastBlockedBySafeMode) {
-                                "Mode Fast dinonaktifkan saat Safe Mode aktif"
-                            } else {
-                                runtime.status
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (fastBlockedBySafeMode) colors.error else colors.textPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val metrics = buildList {
-                            if (runtime.detectionLatencyMs > 0L) {
-                                add("${runtime.detectionRuntime.displayName} ${runtime.detectionLatencyMs}ms")
-                            }
-                            runtime.autoPreview?.questionNumber?.takeIf { it.isNotBlank() }?.let { no ->
-                                add("Soal $no")
-                            }
-                        }
-                        if (metrics.isNotEmpty()) {
-                            Text(
-                                text = metrics.joinToString(" | "),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
+                AutoStartStopButton(
+                    running = autoRunning,
+                    enabled = !fastBlockedBySafeMode || autoRunning,
+                    startLabel = strings.autoStartButton,
+                    stopLabel = strings.autoStopButton,
+                    onClick = { auto.toggleAutoPlay(safeMode = safeMode) }
+                )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                AutoModeSelector(
+                    selectedMode = settings.mode,
+                    safeMode = safeMode,
+                    enabled = !autoRunning,
+                    labelFor = strings::autoModeLabel,
+                    onSelectMode = { mode -> auto.setAutoMode(mode, safeMode = safeMode) }
+                )
+
+                AnimatedVisibility(
+                    visible = fastBlockedBySafeMode,
+                    enter = expandVertically(tween(180, easing = BimaMotion.EaseOutSnappy)) +
+                        fadeIn(tween(180, easing = BimaMotion.EaseOutSnappy)),
+                    exit = shrinkVertically(tween(140, easing = BimaMotion.EaseOutSnappy)) +
+                        fadeOut(tween(140, easing = BimaMotion.EaseOutSnappy))
                 ) {
-                    Action(
-                        label = if (autoRunning) "Pause Auto" else "Play Auto",
-                        icon = if (autoRunning) R.drawable.ic_solar_pause else R.drawable.ic_solar_play,
-                        filled = autoRunning,
-                        enabled = !fastBlockedBySafeMode || autoRunning,
-                        compact = true,
-                        modifier = Modifier.weight(1f),
-                        onClick = { auto.toggleAutoPlay(safeMode = safeMode) }
-                    )
-                    Action(
-                        label = "Detect",
-                        icon = R.drawable.ic_akar_search,
-                        filled = false,
-                        enabled = !autoRunning,
-                        compact = true,
-                        modifier = Modifier.weight(1f),
-                        onClick = { auto.requestManualDetect() }
+                    Text(
+                        text = strings.settingsAutoFastDisabledNotice,
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
+                        color = colors.error,
+                        modifier = Modifier.padding(horizontal = 2.dp)
                     )
                 }
 
                 AutoModelSelectorRow(
-                    label = "Model Vision",
-                    value = resolvedVision?.let { "${it.provider.label} - ${it.model.id}" }
-                        ?: "Belum ada model vision",
+                    label = strings.autoVisionModelLabel,
+                    value = resolvedVision?.let { "${it.provider.label} - ${it.displayLabel()}" }
+                        ?: strings.settingsAutoModelNotSet,
                     enabled = !autoRunning,
                     onClick = { pickerTarget = AutoModelTarget.VISION }
                 )
 
-                AutoModelSelectorRow(
-                    label = "Model Jawaban",
-                    value = resolvedAnswer?.let { "${it.provider.label} - ${it.model.id}" }
-                        ?: "Belum ada model aktif",
-                    enabled = !autoRunning,
-                    onClick = { pickerTarget = AutoModelTarget.ANSWER }
-                )
+                AnimatedVisibility(
+                    visible = settings.mode == AutoMode.STABLE,
+                    enter = expandVertically(tween(200, easing = BimaMotion.EaseOutSnappy)) +
+                        fadeIn(tween(180, easing = BimaMotion.EaseOutSnappy)),
+                    exit = shrinkVertically(tween(160, easing = BimaMotion.EaseOutSnappy)) +
+                        fadeOut(tween(140, easing = BimaMotion.EaseOutSnappy))
+                ) {
+                    AutoModelSelectorRow(
+                        label = strings.autoAnswerModelLabel,
+                        value = resolvedAnswer?.let { "${it.provider.label} - ${it.displayLabel()}" }
+                            ?: strings.settingsAutoModelNotSet,
+                        enabled = !autoRunning,
+                        onClick = { pickerTarget = AutoModelTarget.ANSWER }
+                    )
+                }
 
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     AutoSwitchRow(
-                        label = "Always On",
+                        label = strings.autoAlwaysOnLabel,
                         checked = runtime.alwaysOnEnabled,
                         onCheckedChange = { auto.setAlwaysOn(it) }
                     )
                     AutoSwitchRow(
-                        label = "Draw Box",
+                        label = strings.autoDrawBoxLabel,
                         checked = runtime.drawBoxEnabled,
                         onCheckedChange = { auto.setDrawBox(it) }
                     )
@@ -224,8 +222,17 @@ fun AutoPanel(
             }
         }
 
+        var lastPickerTarget by remember { mutableStateOf(AutoModelTarget.VISION) }
         if (pickerTarget != AutoModelTarget.NONE) {
-            val pickingVision = pickerTarget == AutoModelTarget.VISION
+            lastPickerTarget = pickerTarget
+        }
+        AnimatedVisibility(
+            visible = pickerTarget != AutoModelTarget.NONE,
+            enter = fadeIn(tween(200, easing = BimaMotion.EaseOutSnappy)),
+            exit = fadeOut(tween(160, easing = BimaMotion.EaseOutSnappy)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val pickingVision = lastPickerTarget == AutoModelTarget.VISION
             val selectedOpt = if (pickingVision) resolvedVision else resolvedAnswer
             ModelPickerSheet(
                 providers = if (pickingVision) visionProviders else answerProviders,
@@ -237,17 +244,172 @@ fun AutoPanel(
                         auto.setAnswerModel(providerId, modelId)
                     }
                 },
-                onSelectEffort = {},
+                onSelectEffort = { effort ->
+                    if (pickingVision) {
+                        auto.setVisionEffort(effort)
+                    } else {
+                        auto.setAnswerEffort(effort)
+                    }
+                },
                 onDismiss = { pickerTarget = AutoModelTarget.NONE },
-                title = if (pickingVision) "Pilih Model Vision" else "Pilih Model Jawaban",
-                showEfforts = false,
+                title = if (pickingVision) strings.settingsAutoPickVisionTitle else strings.settingsAutoPickAnswerTitle,
+                showEfforts = true,
                 emptyMessage = if (pickingVision) {
-                    "Belum ada model vision dengan kredensial aktif di Pengaturan."
+                    strings.settingsAutoNoVisionModels
                 } else {
-                    "Belum ada model aktif di Pengaturan."
+                    strings.settingsAutoNoAnswerModels
                 },
                 modifier = Modifier.fillMaxSize()
             )
+        }
+    }
+}
+
+@Composable
+private fun AutoStartStopButton(
+    running: Boolean,
+    enabled: Boolean,
+    startLabel: String,
+    stopLabel: String,
+    onClick: () -> Unit
+) {
+    val colors = LocalBimaColors.current
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            running -> colors.error
+            enabled -> colors.primary
+            else -> colors.surfaceDisabled
+        },
+        animationSpec = BimaMotion.baseTween(),
+        label = "autoStartBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            running -> Color.White
+            enabled -> colors.onPrimary
+            else -> colors.textDisabled
+        },
+        animationSpec = BimaMotion.baseTween(),
+        label = "autoStartContent"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(BimaShape.Pill)
+            .background(bgColor)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+    ) {
+        Akar(
+            icon = if (running) R.drawable.ic_bi_stop_fill else R.drawable.ic_solar_play,
+            tint = contentColor,
+            size = if (running) 16.dp else 15.dp
+        )
+        Text(
+            text = if (running) stopLabel else startLabel,
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun AutoModeSelector(
+    selectedMode: AutoMode,
+    safeMode: Boolean,
+    enabled: Boolean,
+    labelFor: (AutoMode) -> String,
+    onSelectMode: (AutoMode) -> Unit
+) {
+    val colors = LocalBimaColors.current
+    val modes = AutoMode.entries
+    val selectedIndex = modes.indexOf(selectedMode).coerceAtLeast(0)
+    val blockedSelection = safeMode && selectedMode == AutoMode.FAST
+    val pillColor by animateColorAsState(
+        targetValue = when {
+            blockedSelection -> colors.error
+            enabled -> colors.primary
+            else -> colors.textPrimary.copy(alpha = 0.65f)
+        },
+        animationSpec = BimaMotion.fastTween(),
+        label = "autoModePillColor"
+    )
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ModeContainerShape)
+            .background(colors.surfaceCard)
+            .border(1.dp, colors.borderSubtle, ModeContainerShape)
+            .padding(3.dp)
+    ) {
+        val slotWidth = maxWidth / modes.size
+        val pillOffset by animateDpAsState(
+            targetValue = slotWidth * selectedIndex,
+            animationSpec = tween(220, easing = BimaMotion.EaseOutSnappy),
+            label = "autoModePillOffset"
+        )
+
+        Box(
+            modifier = Modifier
+                .offset(x = pillOffset)
+                .width(slotWidth)
+                .height(32.dp)
+                .clip(ModeIndicatorShape)
+                .background(pillColor)
+        )
+
+        Row(modifier = Modifier.fillMaxWidth()) {
+            modes.forEach { mode ->
+                val available = mode.isAvailable(safeMode)
+                val canClick = enabled && available
+                val selected = mode == selectedMode
+                val textColor by animateColorAsState(
+                    targetValue = when {
+                        selected -> if (blockedSelection) Color.White else colors.onPrimary
+                        !canClick -> colors.textDisabled
+                        else -> colors.textPrimary
+                    },
+                    animationSpec = BimaMotion.fastTween(),
+                    label = "autoModeLabelColor_${mode.id}"
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(32.dp)
+                        .clip(ModeIndicatorShape)
+                        .clickable(
+                            enabled = canClick,
+                            role = Role.RadioButton,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSelectMode(mode) }
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = labelFor(mode),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        ),
+                        color = textColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
@@ -277,7 +439,7 @@ private fun AutoModelSelectorRow(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
             color = colors.textSecondary
         )
         Row(
@@ -313,7 +475,7 @@ private fun AutoSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 40.dp)
+            .defaultMinSize(minHeight = 36.dp)
             .clip(BimaShape.Medium)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },

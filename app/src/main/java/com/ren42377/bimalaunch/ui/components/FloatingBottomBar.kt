@@ -33,6 +33,7 @@ import com.ren42377.bimalaunch.ui.strings.AppStrings
 import com.ren42377.bimalaunch.ui.theme.BimaMotion
 import com.ren42377.bimalaunch.ui.theme.BimaTheme
 import com.ren42377.bimalaunch.ui.theme.fastLerpColor
+import com.ren42377.bimalaunch.ui.theme.languageFade
 
 enum class MainTab {
     HOME,
@@ -128,7 +129,8 @@ private fun BottomNavItem(
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = contentColor
+            color = contentColor,
+            modifier = Modifier.languageFade()
         )
     }
 }

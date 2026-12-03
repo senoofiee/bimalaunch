@@ -10,6 +10,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
@@ -41,12 +47,26 @@ private val DarkMaterialScheme = darkColorScheme(
     error = DarkBimaColors.error
 )
 
+val LocalBimaTextAlpha = compositionLocalOf<State<Float>> { mutableFloatStateOf(1f) }
+
+/**
+ * Modulates draw-phase opacity during language switches so localized text fades cleanly
+ * without rebuilding layouts or disrupting icons, switches, and scroll positions.
+ */
+@Composable
+fun Modifier.languageFade(): Modifier {
+    val textAlpha = LocalBimaTextAlpha.current
+    return graphicsLayer { alpha = textAlpha.value }
+}
+
 @Composable
 fun BimaLaunchTheme(
     darkTheme: Boolean = false,
     updateSystemBars: Boolean = true,
+    textAlphaState: State<Float>? = null,
     content: @Composable () -> Unit
 ) {
+    val resolvedTextAlpha = textAlphaState ?: remember { mutableFloatStateOf(1f) }
     // Drives theme transitions with a single scalar animation and static Material colorScheme
     // to avoid per-frame full-subtree invalidation from MaterialTheme's static CompositionLocal.
     val themeFractionState = animateFloatAsState(
@@ -73,7 +93,8 @@ fun BimaLaunchTheme(
 
     CompositionLocalProvider(
         LocalBimaColors provides animatedColors,
-        LocalBimaThemeFraction provides themeFractionState
+        LocalBimaThemeFraction provides themeFractionState,
+        LocalBimaTextAlpha provides resolvedTextAlpha
     ) {
         MaterialTheme(
             colorScheme = materialScheme,

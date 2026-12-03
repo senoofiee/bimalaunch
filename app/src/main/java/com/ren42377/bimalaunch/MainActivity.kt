@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,7 +29,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -55,8 +59,10 @@ import com.ren42377.bimalaunch.ai.chat.ChatController
 import com.ren42377.bimalaunch.ai.chat.Protocol
 import com.ren42377.bimalaunch.ai.chat.ProviderConfig
 import com.ren42377.bimalaunch.data.model.SchoolPortal
+import com.ren42377.bimalaunch.ui.ai.ModelPickerSheet
 import com.ren42377.bimalaunch.ui.ai.ProtocolChooserDialog
 import com.ren42377.bimalaunch.ui.ai.ProviderEditorScreen
+import com.ren42377.bimalaunch.ui.ai.filteredProviders
 import com.ren42377.bimalaunch.ui.components.BrandHeader
 import com.ren42377.bimalaunch.ui.components.DecorativeBackground
 import com.ren42377.bimalaunch.ui.components.FloatingBottomBar
@@ -108,7 +114,35 @@ class MainActivity : ComponentActivity() {
             }
             val systemIsDark = isSystemInDarkTheme()
             val isDarkTheme = uiState.themeMode.resolveDarkTheme(systemIsDark)
-            val strings = AppStrings.forLanguage(uiState.language)
+            var displayedLanguage by remember { mutableStateOf(uiState.language) }
+            var languageInitialized by remember { mutableStateOf(false) }
+            val languageFadeAnim = remember { Animatable(1f) }
+            LaunchedEffect(uiState.isLoaded, uiState.language) {
+                if (!uiState.isLoaded) return@LaunchedEffect
+                if (!languageInitialized) {
+                    displayedLanguage = uiState.language
+                    languageFadeAnim.snapTo(1f)
+                    languageInitialized = true
+                    return@LaunchedEffect
+                }
+                if (uiState.language != displayedLanguage) {
+                    languageFadeAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = 120, easing = BimaMotion.EaseOutSnappy)
+                    )
+                    displayedLanguage = uiState.language
+                    languageFadeAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 200, easing = BimaMotion.EaseOutSnappy)
+                    )
+                } else if (languageFadeAnim.value < 1f) {
+                    languageFadeAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 200, easing = BimaMotion.EaseOutSnappy)
+                    )
+                }
+            }
+            val strings = AppStrings.forLanguage(displayedLanguage)
             val currentStrings by rememberUpdatedState(strings)
             var onboardingStepIndex by rememberSaveable { mutableIntStateOf(0) }
             var activeTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
@@ -191,7 +225,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            BimaLaunchTheme(darkTheme = isDarkTheme) {
+            BimaLaunchTheme(
+                darkTheme = isDarkTheme,
+                textAlphaState = languageFadeAnim.asState()
+            ) {
                 val rootStage = when {
                     !uiState.isLoaded -> RootStage.LOADING
                     !uiState.hasCompletedOnboarding -> RootStage.ONBOARDING
@@ -292,7 +329,6 @@ class MainActivity : ComponentActivity() {
                                 isDarkTheme = isDarkTheme,
                                 strings = strings,
                                 providers = chatState.providers,
-                                hasProviderApiKey = { chatController.hasApiKey(it) },
                                 hasProviderCredentials = { chatController.hasCredentials(it) },
                                 autoController = autoController,
                                 autoSettings = autoSettings,
@@ -348,35 +384,28 @@ class MainActivity : ComponentActivity() {
                         RootStage.PROVIDER_EDITOR -> {
                             val target = editorTarget ?: lastEditorTarget
                             if (target != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .statusBarsPadding()
-                                ) {
-                                    ProviderEditorScreen(
-                                        chat = chatController,
-                                        protocol = target.protocol,
-                                        existing = target.existing,
-                                        onBack = { closeProviderEditor() },
-                                        onSaved = { closeProviderEditor() },
-                                        onDeleted = { closeProviderEditor() }
-                                    )
-                                }
+                                ProviderEditorScreen(
+                                    chat = chatController,
+                                    protocol = target.protocol,
+                                    existing = target.existing,
+                                    onBack = { closeProviderEditor() },
+                                    onSaved = { closeProviderEditor() },
+                                    onDeleted = { closeProviderEditor() }
+                                )
                             }
                         }
                     }
                 }
 
-                    if (showProtocolChooser) {
-                        ProtocolChooserDialog(
-                            onSelect = { protocol ->
-                                showProtocolChooser = false
-                                editorProtocolName = protocol.name
-                                editorExistingProviderId = null
-                            },
-                            onDismiss = { showProtocolChooser = false }
-                        )
-                    }
+                    ProtocolChooserDialog(
+                        visible = showProtocolChooser,
+                        onSelect = { protocol ->
+                            showProtocolChooser = false
+                            editorProtocolName = protocol.name
+                            editorExistingProviderId = null
+                        },
+                        onDismiss = { showProtocolChooser = false }
+                    )
                 }
             }
         }
@@ -440,7 +469,6 @@ private fun MainLauncherScaffold(
     isDarkTheme: Boolean,
     strings: AppStrings,
     providers: List<ProviderConfig>,
-    hasProviderApiKey: (String) -> Boolean,
     hasProviderCredentials: (ProviderConfig) -> Boolean,
     autoController: AutoController,
     autoSettings: AutoSettings,
@@ -464,6 +492,11 @@ private fun MainLauncherScaffold(
     var showPortalDialog by remember { mutableStateOf(false) }
     var editingPortal by remember { mutableStateOf<SchoolPortal?>(null) }
     var portalDialogSourceBounds by remember { mutableStateOf<Rect?>(null) }
+    var autoPickerTargetName by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastAutoPickerTargetName by remember { mutableStateOf("VISION") }
+    if (autoPickerTargetName != null) {
+        lastAutoPickerTargetName = autoPickerTargetName!!
+    }
 
     LaunchedEffect(Unit) {
         showBottomBar = true
@@ -533,10 +566,8 @@ private fun MainLauncherScaffold(
 
                     MainTab.SETTINGS -> SettingsScreen(
                         strings = strings,
-                        isDarkTheme = isDarkTheme,
                         safeMode = uiState.safeMode,
                         providers = providers,
-                        hasProviderApiKey = hasProviderApiKey,
                         hasProviderCredentials = hasProviderCredentials,
                         autoSettings = autoSettings,
                         resolvedAutoVisionModel = resolvedAutoVisionModel,
@@ -544,13 +575,9 @@ private fun MainLauncherScaffold(
                         onToggleSafeMode = onToggleSafeMode,
                         onAddProvider = onAddProvider,
                         onEditProvider = onEditProvider,
+                        onOpenAutoVisionPicker = { autoPickerTargetName = "VISION" },
+                        onOpenAutoAnswerPicker = { autoPickerTargetName = "ANSWER" },
                         onSelectAutoMode = { autoController.setAutoMode(it, safeMode = uiState.safeMode) },
-                        onSelectAutoVisionModel = { providerId, modelId ->
-                            autoController.setVisionModel(providerId, modelId)
-                        },
-                        onSelectAutoAnswerModel = { providerId, modelId ->
-                            autoController.setAnswerModel(providerId, modelId)
-                        },
                         onSelectAutoRuntime = { autoController.setRuntime(it) },
                         onSelectAutoThreads = { autoController.setCpuThreads(it) }
                     )
@@ -604,5 +631,55 @@ private fun MainLauncherScaffold(
                 showPortalDialog = false
             }
         )
+
+        val autoPickerVisible = activeTab == MainTab.SETTINGS && autoPickerTargetName != null
+        BackHandler(enabled = autoPickerVisible) {
+            autoPickerTargetName = null
+        }
+        AnimatedVisibility(
+            visible = autoPickerVisible,
+            enter = fadeIn(
+                animationSpec = tween(durationMillis = 220, easing = BimaMotion.EaseOutSnappy)
+            ),
+            exit = fadeOut(
+                animationSpec = tween(durationMillis = 160, easing = BimaMotion.EaseOutSnappy)
+            )
+        ) {
+            val pickingVision = lastAutoPickerTargetName == "VISION"
+            val pickerProviders = remember(providers, pickingVision, hasProviderCredentials) {
+                filteredProviders(providers, hasProviderCredentials, requireImages = pickingVision)
+            }
+            val currentSelection = if (pickingVision) resolvedAutoVisionModel else resolvedAutoAnswerModel
+            ModelPickerSheet(
+                providers = pickerProviders,
+                active = currentSelection?.toResolvedModel(),
+                onSelectModel = { providerId, modelId ->
+                    if (pickingVision) {
+                        autoController.setVisionModel(providerId, modelId)
+                    } else {
+                        autoController.setAnswerModel(providerId, modelId)
+                    }
+                },
+                onSelectEffort = { effort ->
+                    if (pickingVision) {
+                        autoController.setVisionEffort(effort)
+                    } else {
+                        autoController.setAnswerEffort(effort)
+                    }
+                },
+                onDismiss = { autoPickerTargetName = null },
+                title = if (pickingVision) strings.settingsAutoPickVisionTitle else strings.settingsAutoPickAnswerTitle,
+                showEfforts = true,
+                emptyMessage = if (pickingVision) {
+                    strings.settingsAutoNoVisionModels
+                } else {
+                    strings.settingsAutoNoAnswerModels
+                },
+                maxSheetHeight = 520.dp,
+                sheetModifier = Modifier
+                    .systemBarsPadding()
+                    .imePadding()
+            )
+        }
     }
 }

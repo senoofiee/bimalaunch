@@ -15,6 +15,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -25,6 +29,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -93,6 +98,7 @@ import com.ren42377.bimalaunch.ui.ai.Action
 import com.ren42377.bimalaunch.ui.ai.Akar
 import com.ren42377.bimalaunch.ui.ai.AutoPanel
 import com.ren42377.bimalaunch.ui.ai.ChatPanel
+import com.ren42377.bimalaunch.ui.strings.AppStrings
 import com.ren42377.bimalaunch.ui.theme.BimaLaunchTheme
 import com.ren42377.bimalaunch.ui.theme.BimaMotion
 import com.ren42377.bimalaunch.ui.theme.BimaShape
@@ -113,7 +119,7 @@ private enum class EdgeSide {
     Right
 }
 
-private const val MENU_HEIGHT_DP = 216f
+private const val MENU_HEIGHT_DP = 268f
 private val BubbleSize = 60.dp
 private val MenuHeight = MENU_HEIGHT_DP.dp
 private val MenuRow = 48.dp
@@ -142,6 +148,9 @@ class InWebViewFloatOverlayState(
     internal var panel by mutableStateOf(Panel.Bubble)
     internal var bubbleTucked by mutableStateOf(false)
     internal var google by mutableStateOf<GooglePage>(GooglePage.Idle)
+    internal var chatGpt by mutableStateOf<ChatGptPage>(ChatGptPage.Loading)
+    internal var chatGptUrl by mutableStateOf(CHATGPT_HOME)
+    internal var chatGptReloadNonce by mutableIntStateOf(0)
     internal var capturingHidden by mutableStateOf(false)
     internal var dismissTargetVisible by mutableStateOf(false)
     internal var bubbleOverDismiss by mutableStateOf(false)
@@ -218,12 +227,37 @@ class InWebViewFloatOverlayState(
 
     fun canSummonFromHidden(): Boolean = !visible || dismissJob?.isActive == true
 
+    /**
+     * Replaces any existing Float overlay (regardless of visibility or dragged state)
+     * and spawns a clean Bubble at its default non-tucked edge position.
+     */
+    fun summonFreshDefault() {
+        resetOverlayState(stopAi = false, resetToDefaultPlacement = true)
+        if (stageSize.width <= 0 || stageSize.height <= 0) {
+            visible = true
+            pendingShowFromHidden = true
+            return
+        }
+        startShowAnimation()
+    }
+
     fun showFromHidden() {
         if (visible && dismissJob?.isActive != true) return
-        dismissJob?.cancel()
-        dismissJob = null
+        resetOverlayState(stopAi = false, resetToDefaultPlacement = false)
+        if (stageSize.width <= 0 || stageSize.height <= 0) {
+            visible = true
+            pendingShowFromHidden = true
+            return
+        }
+        startShowAnimation()
+    }
+
+    private fun resetOverlayState(stopAi: Boolean, resetToDefaultPlacement: Boolean) {
+        pendingShowFromHidden = false
         idleTuckJob?.cancel()
         motionJob?.cancel()
+        dismissJob?.cancel()
+        dismissJob = null
         captureJob?.cancel()
         revealJob?.cancel()
         isCapturingGoogle = false
@@ -234,17 +268,28 @@ class InWebViewFloatOverlayState(
         dismissTargetVisible = false
         bubbleOverDismiss = false
         resumeChatOnBubbleTap = false
-        google = GooglePage.Idle
+        if (stopAi) {
+            chat.stop()
+            auto.stopAll()
+        }
+        if (resetToDefaultPlacement) {
+            chat.setOverlayLeftSide(false)
+            side = EdgeSide.Right
+            anchorY = if (stageSize.height > 0) stageSize.height / 3f else null
+            chatAnchorY = null
+            autoAnchorY = null
+            chatWidthPx = null
+            chatHeightPx = null
+        } else {
+            side = if (chat.isOverlayLeftSide()) EdgeSide.Left else EdgeSide.Right
+        }
         panel = Panel.Bubble
         bubbleTucked = false
-        side = if (chat.isOverlayLeftSide()) EdgeSide.Left else EdgeSide.Right
-
-        if (stageSize.width <= 0 || stageSize.height <= 0) {
-            visible = true
-            pendingShowFromHidden = true
-            return
-        }
-        startShowAnimation()
+        google = GooglePage.Idle
+        chatGpt = ChatGptPage.Loading
+        chatGptUrl = CHATGPT_HOME
+        chatGptReloadNonce = 0
+        visible = false
     }
 
     private fun startShowAnimation() {
@@ -289,6 +334,8 @@ class InWebViewFloatOverlayState(
         bubbleTucked = false
         resumeChatOnBubbleTap = false
         google = GooglePage.Idle
+        chatGpt = ChatGptPage.Loading
+        chatGptUrl = CHATGPT_HOME
         visible = false
     }
 
@@ -316,6 +363,8 @@ class InWebViewFloatOverlayState(
             bubbleTucked = false
             resumeChatOnBubbleTap = false
             google = GooglePage.Idle
+            chatGpt = ChatGptPage.Loading
+            chatGptUrl = CHATGPT_HOME
             revealAlpha.snapTo(1f)
         }
     }
@@ -356,6 +405,7 @@ class InWebViewFloatOverlayState(
                 showPanel(Panel.Menu)
             }
             Panel.Google -> showPanel(Panel.Menu)
+            Panel.ChatGpt -> showPanel(Panel.Menu)
             Panel.Auto -> showPanel(Panel.Menu)
             Panel.Menu -> {
                 resumeChatOnBubbleTap = false
@@ -370,7 +420,7 @@ class InWebViewFloatOverlayState(
         if (!visible || capturingHidden || activeMorph != null || isCapturingGoogle) return
         when (panel) {
             Panel.Chat -> dismissChatToBubble()
-            Panel.Google -> {
+            Panel.Google, Panel.ChatGpt -> {
                 resumeChatOnBubbleTap = false
                 showPanel(Panel.Bubble, tucked = true)
             }
@@ -418,6 +468,7 @@ class InWebViewFloatOverlayState(
                 endAlpha = morphEndAlpha
             ) {
                 if (previous == Panel.Google) google = GooglePage.Idle
+                if (previous == Panel.ChatGpt) chatGpt = ChatGptPage.Loading
                 bubbleTucked = targetTucked
                 panel = next
                 currentBounds = end
@@ -818,7 +869,9 @@ class InWebViewFloatOverlayState(
         return cx to cy
     }
 
-    private fun safeBounds(includeIme: Boolean = panel == Panel.Chat): ScreenBounds {
+    private fun Panel.respectsIme(): Boolean = this == Panel.Chat || this == Panel.ChatGpt
+
+    private fun safeBounds(includeIme: Boolean = panel.respectsIme()): ScreenBounds {
         val w = stageSize.width.coerceAtLeast(1).toFloat()
         val h = stageSize.height.coerceAtLeast(1).toFloat()
         val bottomCut = if (includeIme) imeBottomPx.toFloat() else 0f
@@ -827,7 +880,7 @@ class InWebViewFloatOverlayState(
     }
 
     private fun targetBounds(target: Panel, tucked: Boolean): ScreenBounds {
-        val safe = safeBounds(includeIme = target == Panel.Chat)
+        val safe = safeBounds(includeIme = target.respectsIme())
         val magnetized = true
         val gap = dp(EDGE_GAP_DP)
         val maxCompactWidth = (safe.width - gap * 2f).coerceAtLeast(1f)
@@ -836,7 +889,7 @@ class InWebViewFloatOverlayState(
         val defaultCompactWidth = minOf(maxCompactWidth, dp(COMPACT_CARD_WIDTH_DP), fullSafeHeight * 9f / 16f)
         val defaultCompactHeight = minOf(maxCompactHeight, defaultCompactWidth * 16f / 9f)
         val width = when (target) {
-            Panel.Google -> defaultCompactWidth
+            Panel.Google, Panel.ChatGpt -> defaultCompactWidth
             Panel.Auto -> minOf(maxCompactWidth, dp(AUTO_CARD_WIDTH_DP))
             Panel.Chat -> {
                 val minW = dp(CHAT_MIN_WIDTH_DP).coerceAtMost(maxCompactWidth)
@@ -845,7 +898,7 @@ class InWebViewFloatOverlayState(
             Panel.Bubble, Panel.Menu -> minOf(safe.width, dp(60f))
         }
         val height = when (target) {
-            Panel.Google -> defaultCompactHeight
+            Panel.Google, Panel.ChatGpt -> defaultCompactHeight
             Panel.Auto -> minOf(maxCompactHeight, dp(AUTO_CARD_HEIGHT_DP))
             Panel.Chat -> {
                 val minH = dp(CHAT_MIN_HEIGHT_DP).coerceAtMost(maxCompactHeight)
@@ -866,7 +919,7 @@ class InWebViewFloatOverlayState(
             Panel.Bubble, Panel.Menu -> anchorY ?: (safe.top + safe.height / 3f)
             Panel.Chat -> chatAnchorY ?: (safe.centerY - height * 0.5f)
             Panel.Auto -> autoAnchorY ?: (safe.centerY - height * 0.5f)
-            Panel.Google -> safe.centerY - height * 0.5f
+            Panel.Google, Panel.ChatGpt -> safe.centerY - height * 0.5f
         }
         val raw = ScreenBounds(x, y, x + width, y + height)
         return if (tucked) {
@@ -890,7 +943,7 @@ class InWebViewFloatOverlayState(
     }
 
     private fun clampCard(bounds: ScreenBounds, target: Panel): ScreenBounds {
-        val safe = safeBounds(includeIme = target == Panel.Chat)
+        val safe = safeBounds(includeIme = target.respectsIme())
         val width = bounds.width.coerceIn(1f, safe.width)
         val height = bounds.height.coerceIn(1f, safe.height)
         val x = bounds.left.coerceIn(safe.left, (safe.right - width).coerceAtLeast(safe.left))
@@ -938,7 +991,7 @@ fun rememberInWebViewFloatOverlayState(
 fun InWebViewFloatOverlay(
     state: InWebViewFloatOverlayState,
     safeMode: Boolean,
-    copiedToastText: String,
+    strings: AppStrings,
     captureWebViewBitmap: suspend () -> Bitmap?,
     onPickImages: () -> Unit,
     onExitToMainMenu: () -> Unit,
@@ -957,7 +1010,7 @@ fun InWebViewFloatOverlay(
         val currentCapture by rememberUpdatedState(captureWebViewBitmap)
         val currentPickImages by rememberUpdatedState(onPickImages)
         val currentExitToMainMenu by rememberUpdatedState(onExitToMainMenu)
-        val currentCopiedToast by rememberUpdatedState(copiedToastText)
+        val currentCopiedToast by rememberUpdatedState(strings.overlayCopiedToast)
 
         fun copyText(value: String) {
             if (value.isBlank()) return
@@ -1035,20 +1088,42 @@ fun InWebViewFloatOverlay(
                     )
                 }
 
-                // Bottom-center circular X target displayed while dragging the Bubble.
-                if (state.dismissTargetVisible && !state.capturingHidden) {
-                    val (targetCx, targetCy) = state.dismissTargetCenter()
-                    val targetBoxSizePx = with(density) { 88.dp.roundToPx() }
-                    Box(
-                        modifier = Modifier.offset {
-                            IntOffset(
-                                x = (targetCx - targetBoxSizePx * 0.5f).roundToInt(),
-                                y = (targetCy - targetBoxSizePx * 0.5f).roundToInt()
+                // Bottom-center circular X target displayed while dragging the Bubble; kept in a fixed offset Box
+                // so enter and exit scale and slide animations run cleanly around the target center.
+                val (targetCx, targetCy) = state.dismissTargetCenter()
+                val targetBoxSizePx = with(density) { 88.dp.roundToPx() }
+                Box(
+                    modifier = Modifier.offset {
+                        IntOffset(
+                            x = (targetCx - targetBoxSizePx * 0.5f).roundToInt(),
+                            y = (targetCy - targetBoxSizePx * 0.5f).roundToInt()
+                        )
+                    }
+                ) {
+                    val showDismissTarget = state.dismissTargetVisible && !state.capturingHidden
+                    AnimatedVisibility(
+                        visible = showDismissTarget,
+                        enter = fadeIn(tween(180, easing = BimaMotion.EaseOutSnappy)) +
+                            scaleIn(
+                                initialScale = 0.72f,
+                                animationSpec = tween(220, easing = BimaMotion.EaseOutSnappy)
+                            ) +
+                            slideInVertically(
+                                initialOffsetY = { it / 2 },
+                                animationSpec = tween(220, easing = BimaMotion.EaseOutSnappy)
+                            ),
+                        exit = fadeOut(tween(140, easing = BimaMotion.EaseOutSnappy)) +
+                            scaleOut(
+                                targetScale = 0.72f,
+                                animationSpec = tween(140, easing = BimaMotion.EaseOutSnappy)
+                            ) +
+                            slideOutVertically(
+                                targetOffsetY = { it / 2 },
+                                animationSpec = tween(140, easing = BimaMotion.EaseOutSnappy)
                             )
-                        }
                     ) {
                         BubbleDismissTarget(
-                            visible = state.dismissTargetVisible,
+                            visible = showDismissTarget,
                             hovered = state.bubbleOverDismiss
                         )
                     }
@@ -1140,9 +1215,11 @@ fun InWebViewFloatOverlay(
                                     PanelStaticContent(
                                         panel = activeMorph.fromPanel,
                                         google = state.google,
+                                        chatGpt = state.chatGpt,
                                         chat = state.chat,
                                         auto = state.auto,
-                                        safeMode = safeMode
+                                        safeMode = safeMode,
+                                        strings = strings
                                     )
                                 }
                                 Box(
@@ -1153,9 +1230,11 @@ fun InWebViewFloatOverlay(
                                     PanelStaticContent(
                                         panel = activeMorph.toPanel,
                                         google = state.google,
+                                        chatGpt = state.chatGpt,
                                         chat = state.chat,
                                         auto = state.auto,
-                                        safeMode = safeMode
+                                        safeMode = safeMode,
+                                        strings = strings
                                     )
                                 }
                             }
@@ -1226,6 +1305,7 @@ fun InWebViewFloatOverlay(
                                         state.google is GooglePage.Results ||
                                         state.google is GooglePage.Failed
                                     ),
+                                strings = strings,
                                 uploadFinished = state::finishUpload,
                                 retryCapture = {
                                     state.openGoogleLens(
@@ -1236,10 +1316,25 @@ fun InWebViewFloatOverlay(
                                     )
                                 }
                             )
+                            Panel.ChatGpt -> ChatGptContent(
+                                page = state.chatGpt,
+                                initialUrl = state.chatGptUrl,
+                                reloadNonce = state.chatGptReloadNonce,
+                                mountWebView = !state.capturingHidden,
+                                handleBack = state.visible && state.panel == Panel.ChatGpt && activeMorph == null,
+                                strings = strings,
+                                onStateChange = { state.chatGpt = it },
+                                onUrlChange = { state.chatGptUrl = it },
+                                onRetry = {
+                                    state.chatGpt = ChatGptPage.Loading
+                                    state.chatGptReloadNonce += 1
+                                }
+                            )
                             Panel.Auto -> AutoContainerContent(
                                 auto = state.auto,
                                 chat = state.chat,
                                 safeMode = safeMode,
+                                strings = strings,
                                 dragActive = state.dragging,
                                 dragModifier = draggable,
                                 onBack = { state.handleChatBack() }
@@ -1256,9 +1351,11 @@ fun InWebViewFloatOverlay(
 private fun PanelStaticContent(
     panel: Panel,
     google: GooglePage,
+    chatGpt: ChatGptPage,
     chat: ChatController,
     auto: AutoController,
-    safeMode: Boolean
+    safeMode: Boolean,
+    strings: AppStrings
 ) {
     when (panel) {
         Panel.Bubble -> BubbleContent(Modifier)
@@ -1277,13 +1374,26 @@ private fun PanelStaticContent(
         Panel.Google -> GoogleContent(
             google = google,
             mountWebView = false,
+            strings = strings,
             uploadFinished = { _, _ -> },
             retryCapture = {}
+        )
+        Panel.ChatGpt -> ChatGptContent(
+            page = chatGpt,
+            initialUrl = CHATGPT_HOME,
+            reloadNonce = 0,
+            mountWebView = false,
+            handleBack = false,
+            strings = strings,
+            onStateChange = {},
+            onUrlChange = {},
+            onRetry = {}
         )
         Panel.Auto -> AutoContainerContent(
             auto = auto,
             chat = chat,
             safeMode = safeMode,
+            strings = strings,
             dragActive = false,
             dragModifier = Modifier,
             onBack = {}
@@ -1321,6 +1431,7 @@ private fun MenuContent(
         ) {
             MenuItem("Chat", R.drawable.ic_akar_chat_bubble, enabled) { open(Panel.Chat) }
             MenuItem("Google", R.drawable.ic_akar_search, enabled, openGoogle)
+            MenuItem("ChatGPT", R.drawable.ic_chatgpt, enabled) { open(Panel.ChatGpt) }
             MenuItem("Auto", R.drawable.ic_settings_auto_awesome, enabled) { open(Panel.Auto) }
             MenuItem("Kembali ke menu utama", R.drawable.ic_akar_chevron_left, enabled, exitToMainMenu)
         }
@@ -1332,6 +1443,7 @@ private fun AutoContainerContent(
     auto: AutoController,
     chat: ChatController,
     safeMode: Boolean,
+    strings: AppStrings,
     dragActive: Boolean,
     dragModifier: Modifier,
     onBack: () -> Unit
@@ -1353,6 +1465,7 @@ private fun AutoContainerContent(
                 auto = auto,
                 chat = chat,
                 safeMode = safeMode,
+                strings = strings,
                 onBack = onBack
             )
         }
@@ -1484,44 +1597,128 @@ private fun ChatContainerContent(
 private fun GoogleContent(
     google: GooglePage,
     mountWebView: Boolean,
+    strings: AppStrings,
     uploadFinished: (Long, Boolean) -> Unit,
     retryCapture: () -> Unit
 ) {
-    val colors = LocalBimaColors.current
     Box(Modifier.fillMaxSize()) {
         if (mountWebView) {
             GoogleResults(google, uploadFinished, Modifier.fillMaxSize())
         }
-        AnimatedVisibility(
+        WebToolLoadingVeil(
             visible = google is GooglePage.Upload,
-            enter = fadeIn(FloatlyMotion.tween()),
-            exit = fadeOut(FloatlyMotion.tween())
+            label = strings.overlayUploadingGoogle
+        )
+        WebToolErrorBanner(
+            errorMessage = (google as? GooglePage.Failed)?.message,
+            retryLabel = strings.overlayRetryButton,
+            retryIcon = R.drawable.ic_akar_camera,
+            onRetry = retryCapture
+        )
+    }
+}
+
+@Composable
+private fun ChatGptContent(
+    page: ChatGptPage,
+    initialUrl: String,
+    reloadNonce: Int,
+    mountWebView: Boolean,
+    handleBack: Boolean,
+    strings: AppStrings,
+    onStateChange: (ChatGptPage) -> Unit,
+    onUrlChange: (String) -> Unit,
+    onRetry: () -> Unit
+) {
+    Box(Modifier.fillMaxSize()) {
+        if (mountWebView) {
+            ChatGptWebView(
+                initialUrl = initialUrl,
+                reloadNonce = reloadNonce,
+                handleBack = handleBack,
+                errorText = strings.overlayChatGptLoadError,
+                onStateChange = onStateChange,
+                onUrlChange = onUrlChange,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        WebToolLoadingVeil(
+            visible = page is ChatGptPage.Loading,
+            label = strings.overlayLoadingChatGpt
+        )
+        WebToolErrorBanner(
+            errorMessage = (page as? ChatGptPage.Failed)?.message,
+            retryLabel = strings.overlayRetryButton,
+            retryIcon = R.drawable.ic_akar_refresh,
+            onRetry = onRetry
+        )
+    }
+}
+
+@Composable
+private fun WebToolLoadingVeil(
+    visible: Boolean,
+    label: String
+) {
+    val colors = LocalBimaColors.current
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(FloatlyMotion.tween()),
+        exit = fadeOut(FloatlyMotion.tween())
+    ) {
+        Box(
+            Modifier.fillMaxSize().background(colors.surfaceElevated),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                Modifier.fillMaxSize().background(colors.surfaceElevated),
-                contentAlignment = Alignment.Center
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    CircularProgressIndicator(color = colors.primary)
-                    Text(
-                        text = "Mengunggah gambar...",
-                        color = colors.textSecondary,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
+                CircularProgressIndicator(color = colors.primary)
+                Text(
+                    text = label,
+                    color = colors.textSecondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
             }
         }
-        if (google is GooglePage.Failed) {
+    }
+}
+
+@Composable
+private fun BoxScope.WebToolErrorBanner(
+    errorMessage: String?,
+    retryLabel: String,
+    retryIcon: Int,
+    onRetry: () -> Unit
+) {
+    val colors = LocalBimaColors.current
+    var lastMessage by remember { mutableStateOf<String?>(null) }
+    if (errorMessage != null) {
+        lastMessage = errorMessage
+    }
+    AnimatedVisibility(
+        visible = errorMessage != null,
+        modifier = Modifier.align(Alignment.BottomCenter),
+        enter = fadeIn(tween(200, easing = BimaMotion.EaseOutSnappy)) +
+            slideInVertically(
+                initialOffsetY = { it / 2 },
+                animationSpec = tween(220, easing = BimaMotion.EaseOutSnappy)
+            ),
+        exit = fadeOut(tween(160, easing = BimaMotion.EaseOutSnappy)) +
+            slideOutVertically(
+                targetOffsetY = { it / 2 },
+                animationSpec = tween(160, easing = BimaMotion.EaseOutSnappy)
+            )
+    ) {
+        lastMessage?.let { message ->
             Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                Modifier.fillMaxWidth()
                     .background(colors.surfaceElevated, BimaShape.Large).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(google.message, color = colors.error, style = MaterialTheme.typography.bodyMedium)
-                Action("Coba lagi", R.drawable.ic_akar_camera, filled = true, onClick = retryCapture)
+                Text(message, color = colors.error, style = MaterialTheme.typography.bodyMedium)
+                Action(retryLabel, retryIcon, filled = true, onClick = onRetry)
             }
         }
     }

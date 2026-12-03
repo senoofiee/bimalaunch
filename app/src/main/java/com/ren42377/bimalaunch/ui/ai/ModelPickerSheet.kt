@@ -1,11 +1,19 @@
 package com.ren42377.bimalaunch.ui.ai
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -35,17 +44,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.ren42377.bimalaunch.R
 import com.ren42377.bimalaunch.ai.chat.ProviderConfig
 import com.ren42377.bimalaunch.ai.chat.ResolvedModel
 import com.ren42377.bimalaunch.ai.chat.effortLabel
+import com.ren42377.bimalaunch.ui.theme.BimaMotion
 import com.ren42377.bimalaunch.ui.theme.BimaShape
 import com.ren42377.bimalaunch.ui.theme.LocalBimaColors
 import kotlin.math.roundToInt
@@ -64,7 +76,9 @@ fun ModelPickerSheet(
     modifier: Modifier = Modifier,
     title: String = "Pilih model",
     showEfforts: Boolean = true,
-    emptyMessage: String = "Belum ada model yang ditambahkan. Tambahkan penyedia dan model di Pengaturan aplikasi BimaLaunch."
+    emptyMessage: String = "Belum ada model yang ditambahkan. Tambahkan penyedia dan model di Pengaturan aplikasi BimaLaunch.",
+    maxSheetHeight: Dp = 320.dp,
+    sheetModifier: Modifier = Modifier
 ) {
     val colors = LocalBimaColors.current
     val configuredProviders = remember(providers) { providers.filter { it.models.isNotEmpty() } }
@@ -73,25 +87,51 @@ fun ModelPickerSheet(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.36f))
-            .clickable(onClick = onDismiss),
-        contentAlignment = Alignment.BottomCenter
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
     ) {
-        Surface(
-            shape = BimaShape.Large,
-            color = colors.surfaceElevated,
-            border = BorderStroke(1.dp, colors.borderSubtle),
+        BoxWithConstraints(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(8.dp)
-                .clickable(enabled = false) {}
+                .fillMaxSize()
+                .then(sheetModifier)
+                .padding(8.dp),
+            contentAlignment = Alignment.BottomCenter
         ) {
-            Column(
+            val effectiveMaxHeight = minOf(maxSheetHeight, (maxHeight - 8.dp).coerceAtLeast(140.dp))
+            val sheetProgress = remember { Animatable(0f) }
+            LaunchedEffect(Unit) {
+                sheetProgress.animateTo(1f, tween(240, easing = BimaMotion.EaseOutSnappy))
+            }
+            val entranceSlidePx = with(LocalDensity.current) { 28.dp.toPx() }
+            Surface(
+                shape = BimaShape.Large,
+                color = colors.surfaceElevated,
+                border = BorderStroke(1.dp, colors.borderSubtle),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .graphicsLayer {
+                        val progress = sheetProgress.value
+                        alpha = progress
+                        translationY = (1f - progress) * entranceSlidePx
+                        val scale = 0.97f + 0.03f * progress
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {}
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = effectiveMaxHeight)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -183,7 +223,13 @@ fun ModelPickerSheet(
                                         }
                                     }
 
-                                    if (showEfforts && isSelected && model.efforts.size >= 2) {
+                                    AnimatedVisibility(
+                                        visible = showEfforts && isSelected && model.efforts.size >= 2,
+                                        enter = expandVertically(tween(200, easing = BimaMotion.EaseOutSnappy)) +
+                                            fadeIn(tween(180, easing = BimaMotion.EaseOutSnappy)),
+                                        exit = shrinkVertically(tween(160, easing = BimaMotion.EaseOutSnappy)) +
+                                            fadeOut(tween(140, easing = BimaMotion.EaseOutSnappy))
+                                    ) {
                                         EffortSteppedSelector(
                                             efforts = model.efforts,
                                             selected = active.effort ?: model.effectiveEffort(null),
@@ -198,6 +244,7 @@ fun ModelPickerSheet(
                 }
             }
         }
+    }
     }
 }
 

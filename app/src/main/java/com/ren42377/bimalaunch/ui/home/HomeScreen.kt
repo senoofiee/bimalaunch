@@ -71,6 +71,8 @@ import com.ren42377.bimalaunch.security.UrlSanitizer
 import com.ren42377.bimalaunch.ui.strings.AppStrings
 import com.ren42377.bimalaunch.ui.theme.BimaMotion
 import com.ren42377.bimalaunch.ui.theme.BimaTheme
+import com.ren42377.bimalaunch.ui.theme.LocalBimaTextAlpha
+import com.ren42377.bimalaunch.ui.theme.languageFade
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -95,6 +97,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = BimaTheme.colors
+    val textAlpha = LocalBimaTextAlpha.current
     val density = LocalDensity.current
 
     var isDropdownOpen by remember { mutableStateOf(false) }
@@ -196,7 +199,7 @@ fun HomeScreen(
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.textSecondary,
                 modifier = Modifier.graphicsLayer {
-                    alpha = greetingAnim.value
+                    alpha = greetingAnim.value * textAlpha.value
                     translationY = slideOffsetPx * (1f - greetingAnim.value)
                 }
             )
@@ -208,7 +211,7 @@ fun HomeScreen(
                 style = MaterialTheme.typography.displayLarge,
                 color = colors.textPrimary,
                 modifier = Modifier.graphicsLayer {
-                    alpha = headlineAnim.value
+                    alpha = headlineAnim.value * textAlpha.value
                     translationY = slideOffsetPx * (1f - headlineAnim.value)
                 }
             )
@@ -247,7 +250,8 @@ fun HomeScreen(
                     Text(
                         text = strings.homeEnterButton,
                         style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1
+                        maxLines = 1,
+                        modifier = Modifier.languageFade()
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Icon(
@@ -286,7 +290,9 @@ fun HomeScreen(
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .then(if (selectedPortal == null) Modifier.languageFade() else Modifier)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Icon(
@@ -305,7 +311,7 @@ fun HomeScreen(
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.textSecondary,
                 modifier = Modifier.graphicsLayer {
-                    alpha = devLabelAnim.value
+                    alpha = devLabelAnim.value * textAlpha.value
                     translationY = slideOffsetPx * (1f - devLabelAnim.value)
                 }
             )
@@ -407,6 +413,7 @@ private fun MorphDropdownOverlay(
     onDeletePortal: (String) -> Unit
 ) {
     val colors = BimaTheme.colors
+    val textAlpha = LocalBimaTextAlpha.current
     val density = LocalDensity.current
     val progress = morphProgressProvider().coerceIn(0f, 1f)
     val overlayAlpha = overlayAlphaProvider()
@@ -486,7 +493,9 @@ private fun MorphDropdownOverlay(
                         color = colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .then(if (selectedPortal == null) Modifier.languageFade() else Modifier)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
@@ -583,7 +592,8 @@ private fun MorphDropdownOverlay(
                                 Text(
                                     text = strings.dropdownEmptyMessage,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.textSecondary
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.languageFade()
                                 )
                             }
                         } else {
@@ -644,7 +654,8 @@ private fun MorphDropdownOverlay(
                             ) {
                                 Text(
                                     text = strings.dropdownAddButton,
-                                    style = MaterialTheme.typography.labelLarge
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.languageFade()
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Icon(
@@ -667,7 +678,8 @@ private fun MorphDropdownOverlay(
                             ) {
                                 Text(
                                     text = strings.dropdownImportJsonButton,
-                                    style = MaterialTheme.typography.labelLarge
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.languageFade()
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Icon(
@@ -696,6 +708,7 @@ private fun PortalDropdownItem(
     onDelete: () -> Unit
 ) {
     val colors = BimaTheme.colors
+    val textAlpha = LocalBimaTextAlpha.current
     val density = LocalDensity.current
     val slidePx = with(density) { 8.dp.toPx() }
     val itemFade = remember(portal.id) { Animatable(0f) }
@@ -811,7 +824,8 @@ private fun DeveloperRow(
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyLarge,
-                color = colors.textPrimary
+                color = colors.textPrimary,
+                modifier = Modifier.languageFade()
             )
         }
         Text(

@@ -114,4 +114,37 @@ class AutoConfigTest {
         )
         assertNull(emptyVision)
     }
+
+    @Test
+    fun modelResolverPreservesAndValidatesSelectedEffort() {
+        val modelWithEfforts = ModelConfig(
+            id = "reasoning-vision",
+            supportsImages = true,
+            efforts = listOf("low", "medium", "high"),
+            defaultEffort = "medium"
+        )
+        val provider = ProviderConfig(
+            id = "p-codex",
+            label = "Codex",
+            protocol = Protocol.Codex,
+            baseUrl = Protocol.Codex.defaultUrl,
+            models = listOf(modelWithEfforts)
+        )
+        val state = ChatState(providers = listOf(provider))
+        val resolvedHigh = AutoModelResolver.resolveVisionModel(
+            preferred = AutoModelRef(provider.id, modelWithEfforts.id, effort = "high"),
+            chatState = state,
+            hasCredentials = { true }
+        )
+        assertEquals("high", resolvedHigh?.effort)
+        assertEquals("high", resolvedHigh?.toResolvedModel()?.effort)
+        assertEquals("reasoning-vision (High)", resolvedHigh?.displayLabel())
+
+        val resolvedInvalid = AutoModelResolver.resolveAnswerModel(
+            preferred = AutoModelRef(provider.id, modelWithEfforts.id, effort = "bogus"),
+            chatState = state,
+            hasCredentials = { true }
+        )
+        assertEquals("medium", resolvedInvalid?.effort)
+    }
 }

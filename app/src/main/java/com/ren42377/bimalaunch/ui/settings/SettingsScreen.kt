@@ -1,10 +1,19 @@
 package com.ren42377.bimalaunch.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,12 +22,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -27,18 +35,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.ren42377.bimalaunch.R
 import com.ren42377.bimalaunch.ai.auto.AutoDetectorConfig
 import com.ren42377.bimalaunch.ai.auto.AutoMode
@@ -48,29 +56,33 @@ import com.ren42377.bimalaunch.ai.auto.AutoSettings
 import com.ren42377.bimalaunch.ai.chat.Protocol
 import com.ren42377.bimalaunch.ai.chat.ProviderConfig
 import com.ren42377.bimalaunch.ui.ai.Akar
-import com.ren42377.bimalaunch.ui.ai.ModelPickerSheet
-import com.ren42377.bimalaunch.ui.ai.filteredProviders
 import com.ren42377.bimalaunch.ui.strings.AppStrings
-import com.ren42377.bimalaunch.ui.theme.BimaLaunchTheme
-import com.ren42377.bimalaunch.ui.theme.BimaShape
+import com.ren42377.bimalaunch.ui.theme.BimaMotion
 import com.ren42377.bimalaunch.ui.theme.BimaTheme
+import com.ren42377.bimalaunch.ui.theme.languageFade
 
-private enum class SettingsAutoPicker {
-    NONE,
-    VISION,
-    ANSWER
+private enum class GroupPosition {
+    SINGLE,
+    TOP,
+    MIDDLE,
+    BOTTOM
 }
 
+private data class DropdownOption(
+    val id: String,
+    val label: String,
+    val enabled: Boolean = true,
+    val disabledHint: String? = null
+)
+
 /**
- * Settings tab hosting user-configurable options such as Safe Mode and AI providers.
+ * Settings tab hosting grouped security, AI provider, and Auto configuration containers.
  */
 @Composable
 fun SettingsScreen(
     strings: AppStrings,
-    isDarkTheme: Boolean,
     safeMode: Boolean,
     providers: List<ProviderConfig>,
-    hasProviderApiKey: (String) -> Boolean,
     hasProviderCredentials: (ProviderConfig) -> Boolean,
     autoSettings: AutoSettings,
     resolvedAutoVisionModel: AutoModelOption?,
@@ -78,483 +90,554 @@ fun SettingsScreen(
     onToggleSafeMode: (Boolean) -> Unit,
     onAddProvider: () -> Unit,
     onEditProvider: (ProviderConfig) -> Unit,
+    onOpenAutoVisionPicker: () -> Unit,
+    onOpenAutoAnswerPicker: () -> Unit,
     onSelectAutoMode: (AutoMode) -> Unit,
-    onSelectAutoVisionModel: (String, String) -> Unit,
-    onSelectAutoAnswerModel: (String, String) -> Unit,
     onSelectAutoRuntime: (AutoRuntime) -> Unit,
     onSelectAutoThreads: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = BimaTheme.colors
-    var autoPickerName by rememberSaveable { mutableStateOf(SettingsAutoPicker.NONE.name) }
-    val activePicker = SettingsAutoPicker.entries.find { it.name == autoPickerName }
-        ?: SettingsAutoPicker.NONE
-    val visionProviders = remember(providers) {
-        filteredProviders(providers, hasProviderCredentials, requireImages = true)
-    }
-    val answerProviders = remember(providers) {
-        filteredProviders(providers, hasProviderCredentials, requireImages = false)
-    }
+    var expandedDropdownKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 20.dp)
+            .padding(horizontal = 20.dp, vertical = 20.dp)
     ) {
         Text(
             text = strings.settingsTitle,
             style = MaterialTheme.typography.displayLarge,
-            color = colors.textPrimary
+            color = colors.textPrimary,
+            modifier = Modifier
+                .padding(horizontal = 4.dp)
+                .languageFade()
         )
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        SettingsSwitchRow(
+        SettingsSectionLabel(strings.settingsSecurityLabel)
+        SettingsSwitchGroupRow(
+            position = GroupPosition.SINGLE,
+            icon = R.drawable.ic_akar_shield,
             title = strings.settingsSafeModeTitle,
-            description = strings.settingsSafeModeDescription,
             checked = safeMode,
             onCheckedChange = onToggleSafeMode
         )
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        Text(
-            text = strings.settingsAiProvidersLabel,
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
-        )
-        Text(
-            text = strings.overlayVolumeUpHint,
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
-        )
-
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (providers.isEmpty()) {
-                Surface(
-                    shape = BimaShape.Large,
-                    color = colors.surfaceCard,
-                    border = BorderStroke(1.dp, colors.borderSubtle),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Akar(R.drawable.ic_akar_key, tint = colors.textSecondary, size = 20.dp)
-                        Text(
-                            text = strings.settingsAiProvidersEmpty,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textSecondary
-                        )
+        SettingsSectionLabel(strings.settingsAiProvidersLabel)
+        val totalProviderRows = providers.size + 1
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            providers.forEachIndexed { index, provider ->
+                val providerIcon = when (provider.protocol) {
+                    Protocol.Codex -> R.drawable.ic_akar_shield
+                    Protocol.Antigravity -> R.drawable.ic_akar_globe
+                    Protocol.OpenCode -> R.drawable.ic_akar_chat_bubble
+                    else -> R.drawable.ic_akar_key
+                }
+                val needsCreds = !hasProviderCredentials(provider)
+                SettingsGroupRow(
+                    position = groupPositionFor(index, totalProviderRows),
+                    icon = providerIcon,
+                    title = provider.label,
+                    value = if (needsCreds) strings.settingsNeedsCredentialsBadge else null,
+                    valueIsError = needsCreds,
+                    onClick = {
+                        expandedDropdownKey = null
+                        onEditProvider(provider)
                     }
-                }
-            } else {
-                providers.forEach { provider ->
-                    val openCodeKeyed = provider.protocol == Protocol.OpenCode &&
-                        hasProviderApiKey(provider.id)
-                    ProviderContainerCard(
-                        provider = provider,
-                        openCodeKeyed = openCodeKeyed,
-                        hasCredentials = hasProviderCredentials(provider),
-                        strings = strings,
-                        onClick = { onEditProvider(provider) }
-                    )
-                }
-            }
-
-            Button(
-                onClick = onAddProvider,
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primary,
-                    contentColor = colors.onPrimary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-            ) {
-                Akar(R.drawable.ic_akar_plus, tint = colors.onPrimary, size = 18.dp)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = strings.settingsAddProviderButton,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.onPrimary
                 )
             }
+            SettingsGroupRow(
+                position = groupPositionFor(providers.size, totalProviderRows),
+                icon = R.drawable.ic_akar_plus,
+                title = strings.settingsAddProviderButton,
+                onClick = {
+                    expandedDropdownKey = null
+                    onAddProvider()
+                }
+            )
         }
 
-        // Keep scrollable settings clear of the floating bottom navigation bar.
         Spacer(modifier = Modifier.height(22.dp))
 
-        Text(
-            text = strings.settingsAutoLabel,
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
-        )
-
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val modeDesc = buildString {
-                append(
-                    when (autoSettings.mode) {
-                        AutoMode.STABLE -> strings.settingsAutoModeStableDesc
-                        AutoMode.BALANCE -> strings.settingsAutoModeBalanceDesc
-                        AutoMode.FAST -> strings.settingsAutoModeFastDesc
-                    }
+        SettingsSectionLabel(strings.settingsAutoLabel)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            val modeOptions = AutoMode.entries.map { mode ->
+                val enabled = mode.isAvailable(safeMode)
+                DropdownOption(
+                    id = mode.id,
+                    label = strings.autoModeLabel(mode),
+                    enabled = enabled,
+                    disabledHint = if (!enabled) strings.settingsSafeModeTitle else null
                 )
-                if (safeMode) {
-                    append("\n")
-                    append(strings.settingsAutoFastDisabledNotice)
-                }
             }
-            SettingsChoiceGroup(
+            SettingsMorphingDropdownRow(
+                position = GroupPosition.TOP,
+                icon = R.drawable.ic_settings_auto_awesome,
                 title = strings.settingsAutoModeTitle,
-                description = modeDesc,
-                options = AutoMode.entries.map { it.id to it.displayName },
                 selectedId = autoSettings.mode.id,
-                optionEnabled = { id -> AutoMode.fromId(id).isAvailable(safeMode) },
+                selectedLabel = strings.autoModeLabel(autoSettings.mode),
+                options = modeOptions,
+                expanded = expandedDropdownKey == DROPDOWN_KEY_MODE,
+                onExpandedChange = { open ->
+                    expandedDropdownKey = if (open) DROPDOWN_KEY_MODE else null
+                },
                 onSelect = { onSelectAutoMode(AutoMode.fromId(it)) }
             )
 
-            SettingsModelSelectorCard(
+            SettingsGroupRow(
+                position = GroupPosition.MIDDLE,
+                icon = R.drawable.ic_akar_image,
                 title = strings.settingsAutoVisionModelTitle,
-                value = resolvedAutoVisionModel?.let { "${it.provider.label} - ${it.model.id}" }
-                    ?: strings.settingsAutoNoVisionModels,
-                hasSelection = resolvedAutoVisionModel != null,
-                onClick = { autoPickerName = SettingsAutoPicker.VISION.name }
+                value = resolvedAutoVisionModel?.displayLabel() ?: strings.settingsAutoModelNotSet,
+                valueIsError = resolvedAutoVisionModel == null,
+                onClick = {
+                    expandedDropdownKey = null
+                    onOpenAutoVisionPicker()
+                },
+                modifier = Modifier.padding(top = 3.dp)
             )
 
-            if (autoSettings.mode == AutoMode.STABLE) {
-                SettingsModelSelectorCard(
+            AnimatedVisibility(
+                visible = autoSettings.mode == AutoMode.STABLE,
+                enter = expandVertically(
+                    animationSpec = tween(durationMillis = 240, easing = BimaMotion.EaseOutSnappy)
+                ) + fadeIn(
+                    animationSpec = tween(durationMillis = 200, easing = BimaMotion.EaseOutSnappy)
+                ),
+                exit = shrinkVertically(
+                    animationSpec = tween(durationMillis = 200, easing = BimaMotion.EaseOutSnappy)
+                ) + fadeOut(
+                    animationSpec = tween(durationMillis = 140, easing = BimaMotion.EaseOutSnappy)
+                )
+            ) {
+                SettingsGroupRow(
+                    position = GroupPosition.MIDDLE,
+                    icon = R.drawable.ic_akar_chat_bubble,
                     title = strings.settingsAutoAnswerModelTitle,
-                    value = resolvedAutoAnswerModel?.let { "${it.provider.label} - ${it.model.id}" }
-                        ?: strings.settingsAutoNoAnswerModels,
-                    hasSelection = resolvedAutoAnswerModel != null,
-                    onClick = { autoPickerName = SettingsAutoPicker.ANSWER.name }
+                    value = resolvedAutoAnswerModel?.displayLabel() ?: strings.settingsAutoModelNotSet,
+                    valueIsError = resolvedAutoAnswerModel == null,
+                    onClick = {
+                        expandedDropdownKey = null
+                        onOpenAutoAnswerPicker()
+                    },
+                    modifier = Modifier.padding(top = 3.dp)
                 )
             }
 
-            SettingsChoiceGroup(
+            val runtimePosition = if (autoSettings.runtime == AutoRuntime.CPU) {
+                GroupPosition.MIDDLE
+            } else {
+                GroupPosition.BOTTOM
+            }
+            val runtimeOptions = AutoRuntime.entries.map { runtime ->
+                DropdownOption(id = runtime.id, label = runtime.displayName)
+            }
+            SettingsMorphingDropdownRow(
+                position = runtimePosition,
+                icon = R.drawable.ic_akar_wrench,
                 title = strings.settingsAutoRuntimeTitle,
-                description = null,
-                options = AutoRuntime.entries.map { it.id to it.displayName },
                 selectedId = autoSettings.runtime.id,
-                onSelect = { onSelectAutoRuntime(AutoRuntime.fromId(it)) }
+                selectedLabel = autoSettings.runtime.displayName,
+                options = runtimeOptions,
+                expanded = expandedDropdownKey == DROPDOWN_KEY_RUNTIME,
+                onExpandedChange = { open ->
+                    expandedDropdownKey = if (open) DROPDOWN_KEY_RUNTIME else null
+                },
+                onSelect = { onSelectAutoRuntime(AutoRuntime.fromId(it)) },
+                modifier = Modifier.padding(top = 3.dp)
             )
 
-            if (autoSettings.runtime == AutoRuntime.CPU) {
-                SettingsChoiceGroup(
+            AnimatedVisibility(
+                visible = autoSettings.runtime == AutoRuntime.CPU,
+                enter = expandVertically(
+                    animationSpec = tween(durationMillis = 240, easing = BimaMotion.EaseOutSnappy)
+                ) + fadeIn(
+                    animationSpec = tween(durationMillis = 200, easing = BimaMotion.EaseOutSnappy)
+                ),
+                exit = shrinkVertically(
+                    animationSpec = tween(durationMillis = 200, easing = BimaMotion.EaseOutSnappy)
+                ) + fadeOut(
+                    animationSpec = tween(durationMillis = 140, easing = BimaMotion.EaseOutSnappy)
+                )
+            ) {
+                val threadOptions = AutoDetectorConfig.availableThreadOptions().map { count ->
+                    DropdownOption(id = count.toString(), label = count.toString())
+                }
+                SettingsMorphingDropdownRow(
+                    position = GroupPosition.BOTTOM,
+                    icon = R.drawable.ic_akar_gear,
                     title = strings.settingsAutoThreadsTitle,
-                    description = null,
-                    options = AutoDetectorConfig.availableThreadOptions().map { it.toString() to it.toString() },
                     selectedId = autoSettings.cpuThreads.toString(),
-                    onSelect = {
-                        onSelectAutoThreads(it.toIntOrNull() ?: AutoDetectorConfig.DEFAULT_CPU_THREADS)
-                    }
+                    selectedLabel = autoSettings.cpuThreads.toString(),
+                    options = threadOptions,
+                    expanded = expandedDropdownKey == DROPDOWN_KEY_THREADS,
+                    onExpandedChange = { open ->
+                        expandedDropdownKey = if (open) DROPDOWN_KEY_THREADS else null
+                    },
+                    onSelect = { selected ->
+                        onSelectAutoThreads(
+                            selected.toIntOrNull() ?: AutoDetectorConfig.DEFAULT_CPU_THREADS
+                        )
+                    },
+                    modifier = Modifier.padding(top = 3.dp)
                 )
             }
         }
 
         // Keep scrollable settings clear of the floating bottom navigation bar.
-        Spacer(modifier = Modifier.height(108.dp))
-    }
-
-    if (activePicker != SettingsAutoPicker.NONE) {
-        val pickingVision = activePicker == SettingsAutoPicker.VISION
-        val currentSelection = if (pickingVision) resolvedAutoVisionModel else resolvedAutoAnswerModel
-        Dialog(
-            onDismissRequest = { autoPickerName = SettingsAutoPicker.NONE.name },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            BimaLaunchTheme(darkTheme = isDarkTheme, updateSystemBars = false) {
-                ModelPickerSheet(
-                    providers = if (pickingVision) visionProviders else answerProviders,
-                    active = currentSelection?.toResolvedModel(),
-                    onSelectModel = { providerId, modelId ->
-                        if (pickingVision) {
-                            onSelectAutoVisionModel(providerId, modelId)
-                        } else {
-                            onSelectAutoAnswerModel(providerId, modelId)
-                        }
-                    },
-                    onSelectEffort = {},
-                    onDismiss = { autoPickerName = SettingsAutoPicker.NONE.name },
-                    title = if (pickingVision) strings.settingsAutoPickVisionTitle else strings.settingsAutoPickAnswerTitle,
-                    showEfforts = false,
-                    emptyMessage = if (pickingVision) {
-                        strings.settingsAutoNoVisionModels
-                    } else {
-                        strings.settingsAutoNoAnswerModels
-                    }
-                )
-            }
-        }
+        Spacer(modifier = Modifier.height(116.dp))
     }
 }
 
 @Composable
-private fun SettingsChoiceGroup(
-    title: String,
-    description: String?,
-    options: List<Pair<String, String>>,
-    selectedId: String,
-    optionEnabled: (String) -> Boolean = { true },
-    onSelect: (String) -> Unit
-) {
-    val colors = BimaTheme.colors
-    Surface(
-        shape = BimaShape.Large,
-        color = colors.surfaceCard,
-        border = BorderStroke(1.dp, colors.borderSubtle),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.textPrimary
-            )
-            if (!description.isNullOrBlank()) {
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary
-                )
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                options.forEach { (id, label) ->
-                    val enabled = optionEnabled(id)
-                    val selected = enabled && id == selectedId
-                    val bgColor = when {
-                        !enabled -> colors.surfaceDisabled
-                        selected -> colors.primary
-                        else -> colors.surfaceElevated
-                    }
-                    val borderColor = when {
-                        !enabled -> colors.borderSubtle
-                        selected -> colors.primary
-                        else -> colors.borderSubtle
-                    }
-                    val textColor = when {
-                        !enabled -> colors.textDisabled
-                        selected -> colors.onPrimary
-                        else -> colors.textPrimary
-                    }
-                    Surface(
-                        shape = BimaShape.Medium,
-                        color = bgColor,
-                        border = BorderStroke(1.dp, borderColor),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .clip(BimaShape.Medium)
-                            .clickable(enabled = enabled, role = Role.RadioButton) { onSelect(id) }
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 6.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                                ),
-                                color = textColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsModelSelectorCard(
-    title: String,
-    value: String,
-    hasSelection: Boolean,
-    onClick: () -> Unit
-) {
-    val colors = BimaTheme.colors
-    Surface(
-        shape = BimaShape.Large,
-        color = colors.surfaceCard,
-        border = BorderStroke(1.dp, colors.borderSubtle),
+private fun SettingsSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = BimaTheme.colors.textSecondary,
         modifier = Modifier
+            .padding(start = 6.dp, bottom = 8.dp)
+            .languageFade()
+    )
+}
+
+private fun groupPositionFor(index: Int, count: Int): GroupPosition = when {
+    count <= 1 -> GroupPosition.SINGLE
+    index <= 0 -> GroupPosition.TOP
+    index >= count - 1 -> GroupPosition.BOTTOM
+    else -> GroupPosition.MIDDLE
+}
+
+@Composable
+private fun animatedGroupShape(position: GroupPosition, isolated: Boolean = false): Shape {
+    val outer = 22.dp
+    val inner = 6.dp
+    val topTarget = if (isolated || position == GroupPosition.SINGLE || position == GroupPosition.TOP) {
+        outer
+    } else {
+        inner
+    }
+    val bottomTarget = if (isolated || position == GroupPosition.SINGLE || position == GroupPosition.BOTTOM) {
+        outer
+    } else {
+        inner
+    }
+    val topCorner by animateDpAsState(
+        targetValue = topTarget,
+        animationSpec = tween(durationMillis = 260, easing = BimaMotion.EaseOutSnappy),
+        label = "groupTopCorner"
+    )
+    val bottomCorner by animateDpAsState(
+        targetValue = bottomTarget,
+        animationSpec = tween(durationMillis = 260, easing = BimaMotion.EaseOutSnappy),
+        label = "groupBottomCorner"
+    )
+    return RoundedCornerShape(
+        topStart = topCorner,
+        topEnd = topCorner,
+        bottomStart = bottomCorner,
+        bottomEnd = bottomCorner
+    )
+}
+
+@Composable
+private fun SettingsGroupRow(
+    position: GroupPosition,
+    icon: Int,
+    title: String,
+    value: String? = null,
+    valueIsError: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = BimaTheme.colors
+    val shape = animatedGroupShape(position)
+    Surface(
+        shape = shape,
+        color = colors.surfaceCard,
+        modifier = modifier
             .fillMaxWidth()
-            .clip(BimaShape.Large)
+            .clip(shape)
             .clickable(role = Role.Button, onClick = onClick)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 64.dp)
+                .defaultMinSize(minHeight = 56.dp)
                 .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Akar(R.drawable.ic_settings_auto_awesome, tint = colors.textPrimary, size = 20.dp)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.textPrimary
-                )
+            Akar(icon, tint = colors.textPrimary, size = 20.dp)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .languageFade()
+            )
+            if (!value.isNullOrBlank()) {
                 Text(
                     text = value,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (hasSelection) colors.textSecondary else colors.error,
+                    color = if (valueIsError) colors.error else colors.textSecondary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .widthIn(max = 156.dp)
+                        .languageFade()
                 )
             }
-            Akar(R.drawable.ic_akar_arrow_right, tint = colors.textSecondary, size = 18.dp)
+            Akar(
+                icon = R.drawable.ic_akar_chevron_left,
+                tint = colors.textSecondary,
+                size = 14.dp,
+                modifier = Modifier.graphicsLayer { rotationZ = 180f }
+            )
         }
     }
 }
 
 @Composable
-private fun ProviderContainerCard(
-    provider: ProviderConfig,
-    openCodeKeyed: Boolean,
-    hasCredentials: Boolean,
-    strings: AppStrings,
-    onClick: () -> Unit
+private fun SettingsSwitchGroupRow(
+    position: GroupPosition,
+    icon: Int,
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = BimaTheme.colors
-    val modelSummary = when (provider.models.size) {
-        0 -> "0 ${strings.settingsModelPlural}"
-        1 -> provider.models.first().id
-        else -> "${provider.models.size} ${strings.settingsModelPlural}: ${
-            provider.models.take(2).joinToString(", ") { it.id }
-        }"
-    }
-    val providerIcon = when (provider.protocol) {
-        Protocol.Codex -> R.drawable.ic_akar_shield
-        Protocol.Antigravity -> R.drawable.ic_akar_globe
-        Protocol.OpenCode -> R.drawable.ic_akar_chat_bubble
-        else -> R.drawable.ic_akar_key
-    }
-    val subtitlePrefix = when {
-        !provider.accountEmail.isNullOrBlank() -> provider.accountEmail
-        provider.protocol == Protocol.OpenCode && openCodeKeyed -> "OpenCode Zen (API Key)"
-        provider.protocol == Protocol.OpenCode -> "${provider.protocol.label} (${strings.settingsNoAuthBadge})"
-        else -> provider.protocol.label
-    }
-    val statusBadge = if (hasCredentials) strings.settingsReadyBadge else strings.settingsNeedsCredentialsBadge
-
+    val shape = animatedGroupShape(position)
     Surface(
-        shape = BimaShape.Large,
+        shape = shape,
         color = colors.surfaceCard,
-        border = BorderStroke(1.dp, colors.borderSubtle),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clip(BimaShape.Large)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clip(shape)
+            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 64.dp)
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .defaultMinSize(minHeight = 56.dp)
+                .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Akar(providerIcon, tint = colors.textPrimary, size = 20.dp)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = provider.label,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Text(
-                        text = statusBadge,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (hasCredentials) colors.textSecondary else colors.error,
-                        maxLines = 1
-                    )
-                }
-                Text(
-                    text = "$subtitlePrefix - $modelSummary",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            Akar(icon, tint = colors.textPrimary, size = 20.dp)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .languageFade()
+            )
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = colors.primary,
+                    checkedThumbColor = colors.onPrimary
                 )
-            }
-            Akar(R.drawable.ic_akar_arrow_right, tint = colors.textSecondary, size = 18.dp)
+            )
         }
     }
 }
 
 @Composable
-private fun SettingsSwitchRow(
+private fun SettingsMorphingDropdownRow(
+    position: GroupPosition,
+    icon: Int,
     title: String,
-    description: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    selectedId: String,
+    selectedLabel: String,
+    options: List<DropdownOption>,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = BimaTheme.colors
+    val shape = animatedGroupShape(position = position, isolated = expanded)
+    val cardColor by animateColorAsState(
+        targetValue = if (expanded) colors.surfaceElevated else colors.surfaceCard,
+        animationSpec = tween(durationMillis = 240, easing = BimaMotion.EaseOutSnappy),
+        label = "dropdownCardColor"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (expanded) colors.borderSubtle else Color.Transparent,
+        animationSpec = tween(durationMillis = 240, easing = BimaMotion.EaseOutSnappy),
+        label = "dropdownBorderColor"
+    )
+    val outerVerticalBreath by animateDpAsState(
+        targetValue = if (expanded) 5.dp else 0.dp,
+        animationSpec = tween(durationMillis = 260, easing = BimaMotion.EaseOutSnappy),
+        label = "dropdownVerticalBreath"
+    )
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 280, easing = BimaMotion.EaseOutSnappy),
+        label = "dropdownChevronRotation"
+    )
 
-    Row(
-        modifier = Modifier
+    Surface(
+        shape = shape,
+        color = cardColor,
+        border = if (borderColor.alpha > 0.005f) BorderStroke(1.dp, borderColor) else null,
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.surfaceCard)
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(vertical = outerVerticalBreath)
+            .clip(shape)
+            .animateContentSize(
+                animationSpec = tween(durationMillis = 280, easing = BimaMotion.EaseOutSnappy)
+            )
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.textPrimary
-            )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 56.dp)
+                    .clickable(role = Role.Button) { onExpandedChange(!expanded) }
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Akar(icon, tint = colors.textPrimary, size = 20.dp)
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .languageFade()
+                )
+                Text(
+                    text = selectedLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.languageFade()
+                )
+                Akar(
+                    icon = R.drawable.ic_akar_chevron_down,
+                    tint = colors.textSecondary,
+                    size = 14.dp,
+                    modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
+                )
+            }
 
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary
-            )
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(
+                    animationSpec = tween(durationMillis = 280, easing = BimaMotion.EaseOutSnappy),
+                    expandFrom = Alignment.Top
+                ) + fadeIn(
+                    animationSpec = tween(
+                        durationMillis = 220,
+                        delayMillis = 40,
+                        easing = BimaMotion.EaseOutSnappy
+                    )
+                ),
+                exit = shrinkVertically(
+                    animationSpec = tween(durationMillis = 220, easing = BimaMotion.EaseOutSnappy),
+                    shrinkTowards = Alignment.Top
+                ) + fadeOut(
+                    animationSpec = tween(durationMillis = 140, easing = BimaMotion.EaseOutSnappy)
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    HorizontalDivider(
+                        color = colors.borderSubtle,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                    options.forEach { option ->
+                        val selected = option.enabled && option.id == selectedId
+                        val itemColor by animateColorAsState(
+                            targetValue = when {
+                                !option.enabled -> colors.surfaceDisabled
+                                selected -> colors.primary
+                                else -> colors.surfaceCard
+                            },
+                            animationSpec = tween(durationMillis = 180, easing = BimaMotion.EaseOutSnappy),
+                            label = "dropdownOptionColor"
+                        )
+                        val itemTextColor = when {
+                            !option.enabled -> colors.textDisabled
+                            selected -> colors.onPrimary
+                            else -> colors.textPrimary
+                        }
+                        val optionShape = RoundedCornerShape(14.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 44.dp)
+                                .clip(optionShape)
+                                .background(itemColor)
+                                .clickable(
+                                    enabled = option.enabled,
+                                    role = Role.RadioButton
+                                ) {
+                                    onSelect(option.id)
+                                    onExpandedChange(false)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = option.label,
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = itemTextColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .languageFade()
+                            )
+                            if (selected) {
+                                Akar(
+                                    icon = R.drawable.ic_akar_check,
+                                    tint = colors.onPrimary,
+                                    size = 15.dp
+                                )
+                            } else if (!option.enabled && !option.disabledHint.isNullOrBlank()) {
+                                Text(
+                                    text = option.disabledHint,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textDisabled,
+                                    modifier = Modifier.languageFade()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
-
-        Spacer(modifier = Modifier.width(14.dp))
-
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = colors.primary,
-                checkedThumbColor = colors.onPrimary
-            )
-        )
     }
 }
+
+private const val DROPDOWN_KEY_MODE = "mode"
+private const val DROPDOWN_KEY_RUNTIME = "runtime"
+private const val DROPDOWN_KEY_THREADS = "threads"
