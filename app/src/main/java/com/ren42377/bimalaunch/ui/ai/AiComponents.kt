@@ -3,6 +3,7 @@ package com.ren42377.bimalaunch.ui.ai
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -299,6 +300,7 @@ fun FloatlyVisible(visible: Boolean, modifier: Modifier = Modifier, content: @Co
  * Full-screen animated modal overlay with scrim fade, hardware back handling,
  * system-bar and IME padding, and an elevated rounded card container.
  */
+@OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun BimaModalOverlay(
     visible: Boolean,

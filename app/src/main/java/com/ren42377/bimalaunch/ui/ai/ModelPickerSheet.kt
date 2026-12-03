@@ -232,7 +232,7 @@ fun ModelPickerSheet(
                                     ) {
                                         EffortSteppedSelector(
                                             efforts = model.efforts,
-                                            selected = active.effort ?: model.effectiveEffort(null),
+                                            selected = active?.effort ?: model.effectiveEffort(null),
                                             onSelect = onSelectEffort,
                                             modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
                                         )

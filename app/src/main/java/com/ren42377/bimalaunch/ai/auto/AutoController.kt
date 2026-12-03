@@ -211,7 +211,7 @@ class AutoController(
         }
     }
 
-    private inline fun updateModelRef(
+    private fun updateModelRef(
         providerId: String,
         modelId: String,
         requestedEffort: String?,
