@@ -11,7 +11,7 @@ class AutoAdapterOverrideTest {
         val sampleMessages = listOf(Message(Role.User, "Solve Q1"))
         val override = "AUTO_OVERRIDE_MARKER"
 
-        val codex = CodexAdapter()
+        val codex = adapter(Protocol.Codex)
         val codexPayload = codex.prepareRequest(
             resolved = ResolvedModel(
                 provider = ProviderConfig(
@@ -31,7 +31,7 @@ class AutoAdapterOverrideTest {
         assertTrue(codexInstructions.contains(BuiltinProviders.CODEX_DEFAULT_INSTRUCTIONS))
         assertTrue(codexInstructions.contains(override))
 
-        val antigravity = AntigravityAdapter()
+        val antigravity = adapter(Protocol.Antigravity)
         val agPayload = antigravity.prepareRequest(
             resolved = ResolvedModel(
                 provider = ProviderConfig(
@@ -57,7 +57,7 @@ class AutoAdapterOverrideTest {
         assertTrue(agSystemParts.contains(BuiltinProviders.ANTIGRAVITY_DEFAULT_SYSTEM))
         assertTrue(agSystemParts.contains(override))
 
-        val opencode = OpenCodeAdapter()
+        val opencode = adapter(Protocol.OpenCode)
         val ocPayload = opencode.prepareRequest(
             resolved = ResolvedModel(
                 provider = ProviderConfig(
